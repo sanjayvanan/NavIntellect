@@ -2,13 +2,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { clearAuthError, login, register } from '../store/authSlice'
-import logoFull from '../assets/navintellect-logo.svg'
+import emblem from '../landing/assets/emblem.webp'
+import heroPhoto from '../landing/assets/hero-sunrise.webp'
+import { useUtcClock } from '../landing/lib/motion'
 import './AuthScreen.css'
 
 const FEATURES = [
   { title: 'Live AIS, worldwide', text: 'Every vessel position, pushed to the map as it is reported.' },
-  { title: 'Geofences & alerts', text: 'Restricted zones, loitering, speeding and AIS gaps flagged instantly.' },
-  { title: 'Your workspace, remembered', text: 'Theme, layers and the exact region you were watching, restored on sign-in.' },
+  { title: 'Zones & alerts', text: 'Entering, leaving, speeding, loitering and AIS gaps, flagged as they happen.' },
+  { title: 'Your watch, remembered', text: 'Theme, layers and the exact region you were watching, restored on sign-in.' },
 ]
 
 // 0–4: length, mixed case, digits, symbols.
@@ -84,6 +86,7 @@ function AuthScreen({ mode: initialMode = 'signin', onModeChange, onBack }) {
   const [localError, setLocalError] = useState(null)
   const [shake, setShake] = useState(0)
   const firstInput = useRef(null)
+  const utc = useUtcClock()
 
   const isRegister = mode === 'register'
   const score = useMemo(() => passwordScore(password), [password])
@@ -125,20 +128,29 @@ function AuthScreen({ mode: initialMode = 'signin', onModeChange, onBack }) {
 
   return (
     <div className="auth-screen">
-      <div className="auth-backdrop" aria-hidden="true">
-        <div className="auth-grid" />
-        <div className="auth-radar">
-          <div className="auth-radar-sweep" />
-          <span className="auth-blip" style={{ top: '28%', left: '62%' }} />
-          <span className="auth-blip" style={{ top: '64%', left: '30%', animationDelay: '1.4s' }} />
-          <span className="auth-blip" style={{ top: '40%', left: '22%', animationDelay: '2.6s' }} />
-          <span className="auth-blip" style={{ top: '72%', left: '70%', animationDelay: '3.3s' }} />
-        </div>
-        <svg className="auth-waves" viewBox="0 0 1440 220" preserveAspectRatio="none">
-          <path className="wave w1" d="M0 120 C 240 60 480 180 720 120 S 1200 60 1440 120 V220 H0Z" />
-          <path className="wave w2" d="M0 150 C 260 100 520 200 780 150 S 1220 100 1440 150 V220 H0Z" />
-          <path className="wave w3" d="M0 180 C 300 140 600 220 900 180 S 1260 150 1440 180 V220 H0Z" />
-        </svg>
+      <div className="auth-media" aria-hidden="true">
+        <img src={heroPhoto} alt="" />
+      </div>
+      <div className="auth-hud" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+        <p className="auth-cam">
+          <span className="auth-rec">
+            <span className="auth-rec-dot" />
+            Live
+          </span>
+          <span>Station CSS-07</span>
+          <span>Secure access</span>
+        </p>
+        <p className="auth-coords">
+          LAT <b>12°58′42″ N</b>
+          <br />
+          LON <b>080°17′06″ E</b>
+          <br />
+          {utc}
+        </p>
       </div>
 
       {onBack && (
@@ -149,13 +161,10 @@ function AuthScreen({ mode: initialMode = 'signin', onModeChange, onBack }) {
 
       <div className="auth-layout">
         <section className="auth-hero">
-          <p className="auth-eyebrow">
-            <span className="auth-live-dot" /> Maritime domain awareness
-          </p>
+          <p className="auth-eyebrow">{isRegister ? 'Create your account' : 'Operator sign-in'}</p>
           <h1>
-            Watch every coastline.
-            <br />
-            <span>Pick up right where you left off.</span>
+            {isRegister ? 'Join the' : 'Back on'}
+            <b>watch.</b>
           </h1>
           <ul className="auth-features">
             {FEATURES.map((f) => (
@@ -171,7 +180,17 @@ function AuthScreen({ mode: initialMode = 'signin', onModeChange, onBack }) {
         </section>
 
         <section className="auth-card" aria-label={isRegister ? 'Create account' : 'Sign in'}>
-          <img className="auth-logo" src={logoFull} alt="NavIntellect, Coastal Surveillance System" />
+          <span className="auth-corner c1" aria-hidden="true" />
+          <span className="auth-corner c2" aria-hidden="true" />
+          <span className="auth-corner c3" aria-hidden="true" />
+          <span className="auth-corner c4" aria-hidden="true" />
+          <div className="auth-brand">
+            <img src={emblem} alt="" />
+            <span>
+              <b>Coastal Surveillance</b>
+              <small>System · Nav-Intellect</small>
+            </span>
+          </div>
 
           <div className="auth-tabs" role="tablist" data-mode={mode}>
             <span className="auth-tab-indicator" aria-hidden="true" />
