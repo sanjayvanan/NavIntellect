@@ -6,6 +6,8 @@ import { normalize, SUBSCRIBED_MESSAGE_TYPES } from '../ingest/normalize.js';
 import { createPipeline } from '../ingest/pipeline.js';
 import { logger } from '../shared/logger.js';
 import { createRedis, INGEST_STATS_KEY } from '../shared/redis.js';
+import { getSettings } from '../settings/appSettings.js';
+import { createWatch, watchStatusKey } from '../watch/index.js';
 
 if (!config.AISSTREAM_API_KEY) {
   const msg = 'AISSTREAM_API_KEY is not set. Get a free key at https://aisstream.io and put it in backend/.env';
@@ -20,6 +22,13 @@ if (!config.AISSTREAM_API_KEY) {
 }
 
 const redis = createRedis('ingestor');
+// AI watch: rules over the live feed (docs/AI_WATCH.md). Settings come from the admin dashboard
+// (app_settings, .env as the default) and are reloaded every minute.
+const watch = await createWatch({
+  load: () => getSettings('watch', true),
+  redis,
+  statusKey: watchStatusKey(config.DB_SCHEMA),
+});
 const { batcher, sweepGaps } = createPipeline({
   redis,
   flushIntervalMs: config.FLUSH_INTERVAL_MS,
@@ -28,6 +37,7 @@ const { batcher, sweepGaps } = createPipeline({
   alertCooldownMinutes: config.ALERT_COOLDOWN_MINUTES,
   historySampleSeconds: config.POSITIONS_SAMPLE_SECONDS,
   historyTurnDegrees: config.POSITIONS_TURN_DEGREES,
+  watch,
 });
 
 const stream = new AisStreamClient({
@@ -58,6 +68,10 @@ const gapTimer = setInterval(() => {
   sweepGaps(config.AIS_GAP_MINUTES).catch((err) => logger.error({ err }, 'ais gap sweep failed'));
 }, 60_000);
 
+// AI watch: silences and meetings, every minute.
+const watchTimer = setInterval(() => void watch.sweep(), 60_000);
+void watch.sweep();
+
 // Stats heartbeat: logged and published to Redis for /api/health and /api/stats.
 let lastReceived = 0;
 const STATS_EVERY_S = 10;
@@ -83,11 +97,13 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   logger.info({ signal }, 'ingestor shutting down');
   clearInterval(gapTimer);
+  clearInterval(watchTimer);
   clearInterval(statsTimer);
   stopMaintenance();
   stopHeartbeat();
   stream.stop();
   await batcher.stop().catch((err) => logger.error({ err }, 'final flush failed'));
+  await watch.flush();
   await Promise.allSettled([pool.end(), redis.quit()]);
   process.exit(0);
 }

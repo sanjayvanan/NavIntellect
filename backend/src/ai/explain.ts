@@ -5,7 +5,7 @@ import type { AiBudget, Usage } from './budget.js';
 import { CopilotError, reserveRequest, type ModelClient } from './copilot.js';
 import { runTool, type ApiGet, type ToolContext } from './tools.js';
 import { promptVersion, type AiTracer } from './trace.js';
-import { cleanText, UNTRUSTED_RULE } from './untrusted.js';
+import { cleanText, textWarning, UNTRUSTED_RULE } from './untrusted.js';
 
 /**
  * One-shot AI features, all on demand (a button press), cached and counted in the same free-tier
@@ -46,6 +46,8 @@ export interface GuideTarget {
 const SHIP_TTL_S = 2 * 3600; // a briefing is shared by everyone for its hour, kept a little longer
 const ALERT_TTL_S = 7 * 86_400; // an alert does not change
 const GUIDE_TTL_S = 7 * 86_400; // the app's controls rarely change
+const WATCH_TTL_S = 86_400; // per event version: an ongoing event gets a new explanation when it changes
+const WATCH_BRIEF_TTL_S = 3600; // per set of open events: a new event makes a new brief
 const GUIDE_VERSION = 2; // bump when GUIDE_PROMPT changes, so cached guides are made again
 
 const SHIP_PROMPT = `You are a maritime analyst writing for a coastal surveillance operator.
@@ -81,12 +83,90 @@ Rules:
 - Use the fewest steps that complete the task (at most 7).
 - If the app cannot do what they ask, return no steps and explain briefly in "note".`;
 
+const WATCH_RULES = `Event types (an automatic rule flagged each one; you did not):
+- position_jump: one MMSI reported positions further apart than a ship can sail, more than once. Common causes: two transmitters sharing an MMSI, a misconfigured unit, GPS faults; rarely deliberate spoofing.
+- dark_gap: a moving ship that had been heard regularly went silent while ships near it were still heard. Common causes: a transponder fault or power loss, reception blocked by land or weather, a crew switching AIS off (sometimes legitimately, e.g. piracy risk).
+- dark_jump: a silent ship reappeared further away than it could have sailed. Common causes: a wrong position before or after the gap, a shared MMSI, spoofing.
+- loiter_at_sea: under 2 kn within 1 km for 2 h or more, not reporting "at anchor" or "moored". Common causes: waiting for a berth or orders, drifting to save fuel, fishing, repairs.
+- rendezvous: two slow ships within 500 m for 1 h or more, away from crowds. Common causes: bunkering, supplies, crew change, pilots, ship-to-ship cargo transfer.`;
+
+const WATCH_PROMPT = `You are an analyst helping the watch officer of a coastal surveillance centre review one event
+found by the AI watch. In 3 or 4 sentences (at most 90 words):
+1. what the rule saw, in plain words with the key numbers given;
+2. the most likely ordinary explanations for this event type, and whether the data makes them more
+   or less likely (ship type, speed, place, how long);
+3. the one thing the officer should check next.
+Use only the data given and say what is not known. Never say or suggest the ship is smuggling,
+fishing illegally, evading sanctions or breaking any law, and never guess intent: the officer decides.
+Plain sentences: no markdown, no lists. Times in UTC.
+${WATCH_RULES}
+${UNTRUSTED_RULE}`;
+
+const WATCH_BRIEF_PROMPT = `You are the AI watch officer of a coastal surveillance centre, writing the brief an operator
+reads at the start of a shift. You get the watch status (areas, ships tracked, whether data is coming
+in) and the open events found by rules, highest score first, each with its score reasons.
+Write at most 110 words, plain text:
+- one sentence on the state of the watch (how many ships, how many open events; if no data is
+  coming in or the watch is warming up, say so plainly and that nothing can be judged yet);
+- then the events to look at first (at most 3), one short line each: ship name and MMSI, what
+  happened, why it ranks high;
+- then one line on what is routine or can wait.
+Use only the data. Never say or suggest a ship is breaking the law or guess intent; these are leads
+to check, not findings. No markdown headings or tables; short "- " lines are fine.
+${WATCH_RULES}
+${UNTRUSTED_RULE}`;
+
 /** Prompt versions, recorded with every trace (they change when a prompt changes). */
 export const PROMPT_VERSIONS = {
   brief: promptVersion(SHIP_PROMPT),
   alert: promptVersion(ALERT_PROMPT),
   guide: promptVersion(GUIDE_PROMPT, GUIDE_VERSION),
+  watch: promptVersion(WATCH_PROMPT),
+  watch_brief: promptVersion(WATCH_BRIEF_PROMPT),
 };
+
+/** A watch event as GET /api/watch/events returns it. */
+interface WatchEventRow {
+  id: string;
+  type: string;
+  mmsi: number;
+  vessel_name: string | null;
+  vessel_type: string | null;
+  other_mmsi: number | null;
+  other_vessel_name: string | null;
+  other_vessel_type: string | null;
+  score: number;
+  latitude: number | null;
+  longitude: number | null;
+  facts: Record<string, unknown>;
+  reasons: { fact: string; points: number }[];
+  started_at: string;
+  detected_at: string;
+  updated_at: string;
+  ended_at: string | null;
+}
+
+/** An event made safe and compact for the model: names cleaned and flagged, user-typed zone names cleaned. */
+export function watchEventForModel(e: WatchEventRow) {
+  const facts = { ...e.facts };
+  if (typeof facts.near_restricted_zone === 'string') facts.near_restricted_zone = cleanText(facts.near_restricted_zone, 60);
+  const ship = cleanText(e.vessel_name, 40) ?? `MMSI ${e.mmsi}`;
+  const other = e.other_mmsi ? (cleanText(e.other_vessel_name, 40) ?? `MMSI ${e.other_mmsi}`) : null;
+  return {
+    type: e.type,
+    score: e.score,
+    ship: { mmsi: e.mmsi, name: ship, type: cleanText(e.vessel_type, 40) },
+    ...(other ? { other_ship: { mmsi: e.other_mmsi, name: other, type: cleanText(e.other_vessel_type, 40) } } : {}),
+    position: e.latitude != null ? { lat: Math.round(e.latitude * 1e4) / 1e4, lon: Math.round(e.longitude! * 1e4) / 1e4 } : null,
+    started_at: e.started_at,
+    detected_at: e.detected_at,
+    ongoing: e.ended_at === null,
+    ...(e.ended_at ? { ended_at: e.ended_at } : {}),
+    facts,
+    score_reasons: e.reasons,
+    ...textWarning({ name: e.vessel_name, other_name: e.other_vessel_name }),
+  };
+}
 
 const guideOutput = z.object({
   title: z.string().trim().min(1).max(100).catch('How to do it'),
@@ -198,6 +278,59 @@ export class Explainer {
       });
     });
     return { text: value, cached, usage: await this.deps.budget.usage(userId) };
+  }
+
+  /** Why one AI watch event may matter. Cached per event version (it changes while it goes on). */
+  async watchExplanation(userId: string, eventId: string, get: ApiGet): Promise<ExplainResult> {
+    const res = await get(`/api/watch/events/${encodeURIComponent(eventId)}`);
+    if (res.status === 404 || res.status === 400) throw new CopilotError(404, 'Watch event not found.');
+    if (res.status >= 400) throw new CopilotError(502, 'Could not read the watch event.');
+    const e = res.body as WatchEventRow;
+    const key = this.key('watch', `${e.id}:${e.updated_at}`);
+    const { value, cached } = await this.once('watch', userId, key, WATCH_TTL_S, async (model) => {
+      const ctx = toolContext(get);
+      const hours = Math.min(72, Math.max(6, Math.ceil((Date.now() - Date.parse(e.started_at)) / 3_600_000) + 2));
+      const [ship, track, other] = await Promise.all([
+        runTool('get_ship', { mmsi: e.mmsi }, ctx),
+        runTool('get_track_summary', { mmsi: e.mmsi, hours }, ctx),
+        e.other_mmsi ? runTool('get_ship', { mmsi: e.other_mmsi }, ctx) : Promise.resolve(null),
+      ]);
+      return this.text(model, WATCH_PROMPT, {
+        now: new Date().toISOString(),
+        event: watchEventForModel(e),
+        ship_now: ship.result ?? null,
+        ...(other ? { other_ship_now: other.result ?? null } : {}),
+        [`track_last_${hours}h`]: track.result ?? null,
+      });
+    });
+    return { text: value, cached, usage: await this.deps.budget.usage(userId) };
+  }
+
+  /**
+   * The AI watch officer's shift brief: the state of the watch and which open events to look at
+   * first. One request; shared by everyone until the set of open events changes (or an hour).
+   */
+  async watchBrief(userId: string, get: ApiGet): Promise<ExplainResult & { events: number }> {
+    const [list, summary] = await Promise.all([
+      get('/api/watch/events?status=open&hours=24&sort=score&limit=8'),
+      get('/api/watch/summary'),
+    ]);
+    if (list.status >= 400 || summary.status >= 400) throw new CopilotError(502, 'Could not read the watch events.');
+    const events = list.body as WatchEventRow[];
+    const s = summary.body as { status: Record<string, unknown> | null; configured_areas: unknown; open: { total: number; high: number; by_type: unknown } };
+    const status = s.status
+      ? { running: true, warming_up: s.status.warming_up, ships_tracked: s.status.ships_tracked, messages_per_minute: s.status.messages_per_minute, areas: s.status.areas }
+      : { running: false, areas: s.configured_areas, note: 'The detectors have not reported: the ingestor is not running or has just started.' };
+    const key = this.key('watch_brief', hash([events.map((e) => [e.id, e.updated_at]), s.open.total, status.running, Boolean(status.warming_up)]));
+    const { value, cached } = await this.once('watch_brief', userId, key, WATCH_BRIEF_TTL_S, (model) =>
+      this.text(model, WATCH_BRIEF_PROMPT, {
+        now: new Date().toISOString(),
+        watch: status,
+        open_events_last_72h: s.open,
+        top_open_events_last_24h: events.map(watchEventForModel),
+      }),
+    );
+    return { text: value, cached, events: events.length, usage: await this.deps.budget.usage(userId) };
   }
 
   /**

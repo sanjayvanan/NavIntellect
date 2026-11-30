@@ -8,6 +8,7 @@ import { geminiClient } from '../../ai/gemini.js';
 import { AiTracer, pgTraceSink } from '../../ai/trace.js';
 import { config } from '../../config.js';
 import { pool } from '../../db/pool.js';
+import { getSettings } from '../../settings/appSettings.js';
 import { requireRole } from '../auth/guard.js';
 import { HttpError, parse } from '../errors.js';
 
@@ -49,6 +50,8 @@ const guideBody = z.object({
  *                                  result as /copilot) or error ({ status, error, retry_after })
  *   POST /api/ai/explain/ship/:mmsi -> { text, cached, usage }   (ship briefing)
  *   POST /api/ai/explain/alert/:id  -> { text, cached, usage }   (why an alert matters)
+ *   POST /api/ai/explain/watch/:id  -> { text, cached, usage }   (why an AI watch event may matter)
+ *   POST /api/ai/watch/brief        -> { text, cached, events, usage }   (the AI watch officer's shift brief)
  *   POST /api/ai/guide    -> { title, steps: [{ target, say, action }], note, cached, usage }
  *   GET  /api/ai/metrics?hours=24  (admin) -> latency, tokens, cost, errors, cache hits, tool failures
  *   GET  /api/ai/traces?limit=&feature=  (admin) -> recent runs with each request and its tool calls
@@ -56,11 +59,19 @@ const guideBody = z.object({
  */
 export async function aiRoutes(app: FastifyInstance, opts: { redis: Redis; model?: ModelClient }) {
   const model = opts.model ?? (config.GEMINI_API_KEY ? geminiClient(config.GEMINI_API_KEY, config.GEMINI_MODEL) : null);
-  const budget = new AiBudget(opts.redis, config.DB_SCHEMA, {
-    daily: config.AI_DAILY_LIMIT,
-    userDaily: config.AI_USER_DAILY_LIMIT,
-    perMinute: config.AI_RPM,
+  // Limits come from the admin's settings (app_settings), with .env as the default.
+  const budget = new AiBudget(opts.redis, config.DB_SCHEMA, async () => {
+    const s = await getSettings('ai');
+    return { daily: s.daily_limit, userDaily: s.user_daily_limit, perMinute: s.per_minute };
   });
+  /** The AI can run: a key (or test model) on the server, and not switched off by an admin. */
+  const aiOn = async () => Boolean(model) && (await getSettings('ai')).enabled;
+  const OFF = 'The AI is switched off by an administrator.';
+  const MISSING = 'AI is not set up on this server (GEMINI_API_KEY is missing).';
+  const requireAi = async () => {
+    if (!model) throw new HttpError(503, MISSING);
+    if (!(await aiOn())) throw new HttpError(503, OFF);
+  };
   const tracer = new AiTracer(pgTraceSink((sql, params) => pool.query(sql, params)), {
     model: config.GEMINI_MODEL,
     prices: { inputPerM: config.AI_PRICE_INPUT_PER_M, outputPerM: config.AI_PRICE_OUTPUT_PER_M },
@@ -108,7 +119,7 @@ export async function aiRoutes(app: FastifyInstance, opts: { redis: Redis; model
 
   const tracesQuery = z.object({
     limit: z.coerce.number().int().min(1).max(200).default(50),
-    feature: z.enum(['copilot', 'brief', 'alert', 'guide']).optional(),
+    feature: z.enum(['copilot', 'brief', 'alert', 'guide', 'watch', 'watch_brief']).optional(),
   });
   app.get('/api/ai/traces', admin, async (req) => {
     const q = parse(tracesQuery, req.query);
@@ -130,13 +141,15 @@ export async function aiRoutes(app: FastifyInstance, opts: { redis: Redis; model
   });
 
   app.get('/api/ai/status', viewer, async (req) => ({
-    enabled: Boolean(copilot),
+    enabled: Boolean(copilot) && (await aiOn()),
+    switched_off: Boolean(copilot) && !(await aiOn()),
     model: copilot ? config.GEMINI_MODEL : null,
     usage: await budget.usage(req.user!.id),
   }));
 
   app.post('/api/ai/copilot', viewer, async (req, reply) => {
-    if (!copilot) throw new HttpError(503, 'AI is not set up on this server (GEMINI_API_KEY is missing).');
+    await requireAi();
+    if (!copilot) throw new HttpError(503, MISSING);
     const body = parse(askBody, req.body);
     const get = apiAs(req.headers.authorization);
     try {
@@ -152,7 +165,8 @@ export async function aiRoutes(app: FastifyInstance, opts: { redis: Redis; model
   });
 
   app.post('/api/ai/copilot/stream', viewer, async (req, reply) => {
-    if (!copilot) throw new HttpError(503, 'AI is not set up on this server (GEMINI_API_KEY is missing).');
+    await requireAi();
+    if (!copilot) throw new HttpError(503, MISSING);
     const body = parse(askBody, req.body);
     const get = apiAs(req.headers.authorization);
     // From here on the response is a stream: Fastify's serialisation and hooks are bypassed, so the
@@ -195,13 +209,14 @@ export async function aiRoutes(app: FastifyInstance, opts: { redis: Redis; model
 
   const mmsiParams = z.object({ mmsi: z.coerce.number().int().min(1).max(999_999_999) });
   const idParams = z.object({ id: z.uuid() });
-  const needAi = () => {
-    if (!explainer) throw new HttpError(503, 'AI is not set up on this server (GEMINI_API_KEY is missing).');
+  const needAi = async () => {
+    await requireAi();
+    if (!explainer) throw new HttpError(503, MISSING);
     return explainer;
   };
 
   app.post('/api/ai/explain/ship/:mmsi', viewer, async (req, reply) => {
-    const ai = needAi();
+    const ai = await needAi();
     const { mmsi } = parse(mmsiParams, req.params);
     try {
       return await ai.shipBriefing(req.user!.id, mmsi, apiAs(req.headers.authorization));
@@ -211,7 +226,7 @@ export async function aiRoutes(app: FastifyInstance, opts: { redis: Redis; model
   });
 
   app.post('/api/ai/explain/alert/:id', viewer, async (req, reply) => {
-    const ai = needAi();
+    const ai = await needAi();
     const { id } = parse(idParams, req.params);
     try {
       return await ai.alertExplanation(req.user!.id, id, apiAs(req.headers.authorization));
@@ -220,8 +235,27 @@ export async function aiRoutes(app: FastifyInstance, opts: { redis: Redis; model
     }
   });
 
+  app.post('/api/ai/explain/watch/:id', viewer, async (req, reply) => {
+    const ai = await needAi();
+    const { id } = parse(idParams, req.params);
+    try {
+      return await ai.watchExplanation(req.user!.id, id, apiAs(req.headers.authorization));
+    } catch (err) {
+      throw toHttp(err, reply);
+    }
+  });
+
+  app.post('/api/ai/watch/brief', viewer, async (req, reply) => {
+    const ai = await needAi();
+    try {
+      return await ai.watchBrief(req.user!.id, apiAs(req.headers.authorization));
+    } catch (err) {
+      throw toHttp(err, reply);
+    }
+  });
+
   app.post('/api/ai/guide', viewer, async (req, reply) => {
-    const ai = needAi();
+    const ai = await needAi();
     const body = parse(guideBody, req.body);
     try {
       return await ai.guide(req.user!.id, body);

@@ -1,0 +1,171 @@
+/* AI watch panel (sidebar radar). Rows reuse the Notifications look. */
+.watch-panel {
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+}
+
+.watch-panel .watch-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.watch-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 2px 0 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--panel-hover);
+  color: var(--panel-text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.watch-status small {
+  color: var(--panel-muted);
+}
+
+.watch-status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+}
+
+.watch-status.warn .watch-status-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+}
+
+.watch-status.off .watch-status-dot {
+  background: #9ca3af;
+  box-shadow: none;
+}
+
+.watch-brief {
+  margin-bottom: 8px;
+}
+
+.watch-brief .ai-explain-answer p {
+  white-space: pre-line;
+}
+
+.watch-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.watch-tabs button {
+  padding: 6px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--panel-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.watch-tabs button.active {
+  border-bottom-color: var(--panel-text);
+  color: var(--panel-text);
+  font-weight: 600;
+}
+
+.watch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.watch-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--panel-text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.watch-chips button.active {
+  border-color: var(--panel-text);
+  background: var(--panel-hover);
+  font-weight: 600;
+}
+
+.watch-chips em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--panel-muted);
+}
+
+.watch-list li {
+  position: relative;
+}
+
+.watch-list li.ended .notif-item {
+  opacity: 0.72;
+}
+
+.watch-score {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--sev) 18%, transparent);
+  color: var(--sev);
+  font-weight: 700;
+  text-align: center;
+}
+
+.watch-verdict.useful {
+  color: #16a34a;
+}
+
+.watch-verdict.false_alarm {
+  color: var(--panel-muted);
+}
+
+.watch-actions {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 8px 44px;
+}
+
+.watch-actions button {
+  padding: 3px 9px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--panel-text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.watch-actions button:hover {
+  background: var(--panel-hover);
+}
+
+.watch-marker {
+  cursor: pointer;
+}
+
+/* ✦ next to the row's first line (the row may have verdict buttons under it) */
+.watch-list .notif-explain:has(.ai-explain-icon) {
+  top: 24px;
+}

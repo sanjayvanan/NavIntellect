@@ -22,6 +22,8 @@ import { healthRoutes } from './routes/health.js';
 import { shipRoutes } from './routes/ships.js';
 import { userRoutes } from './routes/users.js';
 import { vesselRoutes } from './routes/vessels.js';
+import { watchRoutes } from './routes/watch.js';
+import { adminRoutes } from './routes/admin.js';
 import { zoneRoutes } from './routes/zones.js';
 import { ShipCache } from './shipCache.js';
 import { wsRoutes } from './ws.js';
@@ -56,6 +58,8 @@ export async function buildServer(deps: { redis: Redis; subscriber: Redis; aiMod
   await app.register(vesselRoutes);
   await app.register(zoneRoutes);
   await app.register(alertRoutes);
+  await app.register(watchRoutes, { redis: deps.redis });
+  await app.register(adminRoutes, { redis: deps.redis });
   await app.register(authRoutes);
   await app.register(userRoutes);
   await app.register(preferenceRoutes);

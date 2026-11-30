@@ -82,6 +82,22 @@ const schema = z.object({
   /** AI request traces (ai_requests) are kept this many days. */
   AI_TRACE_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
 
+  // AI watch (docs/AI_WATCH.md): rules flag unusual behaviour in these areas; Gemini only explains.
+  WATCH_ENABLED: bool.default(true),
+  /** [[lat, lon], [lat, lon]] corners, like AIS_BBOXES. Default: the seas around India. */
+  WATCH_BBOXES: bboxes.default([[[5, 65], [24, 90]]]),
+  /** Most new watch events stored per 24 h (a noisy rule can never fill the database). */
+  WATCH_MAX_EVENTS_PER_DAY: z.coerce.number().int().min(1).default(300),
+  WATCH_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
+  /** Nothing is flagged this long after the ingestor starts (it has no history yet). */
+  WATCH_WARMUP_MINUTES: z.coerce.number().min(0).default(10),
+  /** A moving ship silent this long is "dark" (if ships near it are still heard). */
+  WATCH_DARK_MINUTES: z.coerce.number().min(10).default(60),
+  /** Slow within 1 km this long is loitering. */
+  WATCH_LOITER_MINUTES: z.coerce.number().min(10).default(120),
+  /** Two slow ships within 500 m this long is a rendezvous. */
+  WATCH_MEET_MINUTES: z.coerce.number().min(10).default(60),
+
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_PASSWORD: z.string().optional(),
 });

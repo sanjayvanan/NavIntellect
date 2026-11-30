@@ -8,6 +8,8 @@ const T = (id, label, hint, on) => ({ id, label, hint, on })
 const ALL = [
   // Navigation
   T('nav.ai', 'AI copilot', 'Opens the AI chat: ask about ships, zones and alerts'),
+  T('nav.watch', 'AI watch', 'Opens the AI watch: ships that went dark, one MMSI in two places, loitering and meetings at sea, found without any zone', ['desktop']),
+  T('more.watch', 'AI watch (in More)', 'Opens the AI watch: dark ships, loitering and meetings at sea', ['phone']),
   T('nav.ships', { desktop: 'Track info', phone: 'Ships' }, 'Opens the list of all ships, with search, an area (zone) filter and sort'),
   T('nav.alerts', { desktop: 'Notifications', phone: 'Alerts' }, 'Opens the list of alerts (ships entering, leaving, loitering or speeding in zones)'),
   T('nav.zones', { desktop: 'Graphical objects', phone: 'Zones' }, 'Opens pins, zones (with optional alerts) and the measuring tool'),
@@ -36,6 +38,13 @@ const ALL = [
   // Alerts
   T('alerts.list', 'The alerts list', 'Tap an alert to show its ship on the map'),
   T('alerts.explain', 'Why it matters (under an alert)', 'An AI explanation of the alert'),
+  // AI watch panel
+  T('watch.status', 'Watch status line', 'Whether the detectors are running and how many ships they watch'),
+  T('watch.brief', 'Watch officer brief button', 'An AI summary of the shift: what to look at first'),
+  T('watch.filter', 'Event type filter (AI watch)', 'All, went dark, reappeared far away, one MMSI in two places, loitering, meeting'),
+  T('watch.list', 'The AI watch list', 'Tap an event to show the ship and its last 6 h track'),
+  T('watch.explain', 'Why it matters (next to a watch event)', 'An AI explanation of one event'),
+  T('watch.verdict', 'Useful / False alarm buttons (operators)', 'Mark the event after checking it'),
   // Zones panel and drawing
   T('objects.pin', 'Drop pin (zones panel)', 'Then tap the map to place a pin'),
   T('objects.zone', 'Draw zone (zones panel)', 'Starts drawing a zone; choose polygon, rectangle or circle'),

@@ -102,6 +102,26 @@ export const TOOL_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'get_watch_events',
+    description:
+      'AI watch: unusual behaviour found automatically by rules over the live feed, without any zone: ships that went dark (stopped transmitting), ' +
+      'reappeared impossibly far away, one MMSI in two places, loitering at sea, or two ships meeting at sea. Highest score first, ' +
+      'with the facts and reasons behind each score. Use for "anything odd/suspicious?", "dark ships", "ship-to-ship meetings".',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', enum: ['dark_gap', 'dark_jump', 'position_jump', 'loiter_at_sea', 'rendezvous'] },
+        area: { type: 'string', enum: ['view'], description: '"view" = only events in the current map view.' },
+        bbox: bboxSchema,
+        mmsi: { type: 'integer', description: 'Only events about this ship.' },
+        min_score: { type: 'integer', minimum: 0, maximum: 100 },
+        hours: { type: 'number', minimum: 1, maximum: 168, description: 'Look back this many hours (default 24).' },
+        ongoing_only: { type: 'boolean', description: 'Only events still going on.' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, description: 'Default 5.' },
+      },
+    },
+  },
+  {
     name: 'search_knowledge',
     description:
       'Search the reference notes: AIS (navigational status and ship type codes, IMO, reception), MMSI country prefixes (MID), ' +
@@ -405,6 +425,57 @@ const EXECUTORS: Record<string, Executor> = {
         const name = shipName(r.vessel_name, r.mmsi);
         remember(ctx, { mmsi: r.mmsi, name, lat: r.latitude, lon: r.longitude });
         return { type: r.type, severity: r.severity, ship: name, mmsi: r.mmsi, zone: cleanText(r.zone_name), at: r.created_at, ...textWarning({ name }) };
+      }),
+    };
+  },
+
+  async get_watch_events(a, ctx) {
+    const limit = Math.min(10, Math.max(1, num(a.limit) ?? 5));
+    const hours = Math.min(168, Math.max(1, num(a.hours) ?? 24));
+    const q = new URLSearchParams({ status: 'all', sort: 'score', hours: String(hours), limit: '100' });
+    const type = str(a.type);
+    if (type) q.set('type', type);
+    if (a.mmsi !== undefined) q.set('mmsi', String(mmsiArg(a.mmsi)));
+    if (num(a.min_score) !== undefined) q.set('min_score', String(Math.round(num(a.min_score)!)));
+    if (a.ongoing_only === true) q.set('ongoing', 'true');
+    const bbox = Array.isArray(a.bbox) && a.bbox.length === 4 ? a.bbox.map(Number) : a.area === 'view' ? ctx.viewBbox : null;
+    if (a.area === 'view' && !ctx.viewBbox) throw new ToolError('The current map view is not known.');
+    if (bbox) {
+      if (bbox.some((v) => !Number.isFinite(v))) throw new ToolError('bbox must be four numbers.');
+      q.set('bbox', bbox.map((v) => Math.round(v * 1e4) / 1e4).join(','));
+    }
+    const [rows, summary] = await Promise.all([
+      getJson<
+        {
+          id: string; type: string; score: number; mmsi: number; vessel_name: string | null; vessel_type: string | null;
+          other_mmsi: number | null; other_vessel_name: string | null; latitude: number | null; longitude: number | null;
+          facts: Record<string, unknown>; reasons: { fact: string; points: number }[]; started_at: string; ended_at: string | null; verdict: string | null;
+        }[]
+      >(ctx, `/api/watch/events?${q}`, 'Watch events'),
+      getJson<{ status: { warming_up?: boolean; ships_tracked?: number } | null; configured_areas: unknown }>(ctx, '/api/watch/summary', 'Watch status'),
+    ]);
+    return {
+      watch: summary.status
+        ? { running: true, ships_tracked: summary.status.ships_tracked ?? null, warming_up: summary.status.warming_up ?? false }
+        : { running: false, note: 'The watch detectors have not reported (ingestor not running).' },
+      watch_areas: summary.configured_areas,
+      total_in_period: rows.length >= 100 ? '100+' : rows.length,
+      hours,
+      events: rows.slice(0, limit).map((r) => {
+        const name = shipName(r.vessel_name, r.mmsi);
+        remember(ctx, { mmsi: r.mmsi, name, lat: r.latitude, lon: r.longitude });
+        const other = r.other_mmsi ? shipName(r.other_vessel_name, r.other_mmsi) : null;
+        if (r.other_mmsi && other) remember(ctx, { mmsi: r.other_mmsi, name: other, lat: r.latitude, lon: r.longitude });
+        const facts = { ...r.facts };
+        if (typeof facts.near_restricted_zone === 'string') facts.near_restricted_zone = cleanText(facts.near_restricted_zone);
+        return {
+          type: r.type, score: r.score, ship: name, mmsi: r.mmsi, ship_type: cleanText(r.vessel_type, 40),
+          ...(other ? { other_ship: other, other_mmsi: r.other_mmsi } : {}),
+          lat: round(r.latitude, 3), lon: round(r.longitude, 3),
+          started: r.started_at, ongoing: r.ended_at === null, reviewed: r.verdict,
+          facts, why_scored: r.reasons.map((x) => `${x.fact} (${x.points > 0 ? '+' : ''}${x.points})`),
+          ...textWarning({ name: r.vessel_name, other_name: r.other_vessel_name }),
+        };
       }),
     };
   },

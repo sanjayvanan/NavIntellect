@@ -1,0 +1,450 @@
+/* Admin dashboard (/admin). Its own page, outside the map. */
+.adm-page {
+  --adm-bg: #f5f6f8;
+  --adm-surface: #ffffff;
+  --adm-text: #1f2329;
+  --adm-muted: #5b6470;
+  --adm-border: #e3e6ea;
+  --adm-grid: #eceef1;
+  --adm-bar: #2563eb;
+  --adm-bar-hover: #1d4ed8;
+  --adm-accent: #2563eb;
+  --adm-good: #15803d;
+  --adm-warn: #b45309;
+  --adm-bad: #c62828;
+  min-height: 100vh;
+  overflow-y: auto;
+  height: 100vh;
+  box-sizing: border-box;
+  padding: 24px clamp(14px, 4vw, 40px) 48px;
+  background: var(--adm-bg);
+  color: var(--adm-text);
+  font-size: 14px;
+}
+
+.adm-page.dark {
+  --adm-bg: #15181d;
+  --adm-surface: #1e2228;
+  --adm-text: #eef1f5;
+  --adm-muted: #a3acb8;
+  --adm-border: #2f353d;
+  --adm-grid: #2a2f36;
+  --adm-bar: #60a5fa;
+  --adm-bar-hover: #93c5fd;
+  --adm-accent: #60a5fa;
+  --adm-good: #4ade80;
+  --adm-warn: #fbbf24;
+  --adm-bad: #f87171;
+}
+
+.adm-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 1180px;
+  margin: 0 auto 18px;
+}
+
+.adm-header h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.adm-header p {
+  margin: 4px 0 0;
+  color: var(--adm-muted);
+}
+
+.adm-header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.adm-page button,
+.adm-page select {
+  padding: 7px 12px;
+  border: 1px solid var(--adm-border);
+  border-radius: 8px;
+  background: var(--adm-surface);
+  color: var(--adm-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.adm-page button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.adm-page button.adm-primary {
+  border-color: var(--adm-accent);
+  background: var(--adm-accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.adm-page.dark button.adm-primary {
+  color: #0b1220;
+}
+
+.adm-page button.adm-link {
+  border-color: transparent;
+  background: transparent;
+  color: var(--adm-muted);
+  text-decoration: underline;
+}
+
+.adm-main {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.adm-section {
+  padding: 18px 20px;
+  border: 1px solid var(--adm-border);
+  border-radius: 14px;
+  background: var(--adm-surface);
+}
+
+.adm-section > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.adm-section h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.adm-section h3 {
+  margin: 20px 0 8px;
+  font-size: 13.5px;
+  color: var(--adm-muted);
+  font-weight: 600;
+}
+
+.adm-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--adm-muted) 14%, transparent);
+  color: var(--adm-muted);
+}
+
+.adm-pill.on {
+  background: color-mix(in srgb, var(--adm-good) 14%, transparent);
+  color: var(--adm-good);
+}
+
+.adm-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.adm-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+}
+
+.adm-tile-label,
+.adm-tile-sub {
+  color: var(--adm-muted);
+  font-size: 12px;
+}
+
+.adm-tile-value {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-meter {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--adm-grid);
+  overflow: hidden;
+}
+
+.adm-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--adm-bar);
+}
+
+.adm-meter.high > span {
+  background: var(--adm-warn);
+}
+
+.adm-meter.full > span {
+  background: var(--adm-bad);
+}
+
+.adm-note {
+  margin: 10px 0 0;
+  color: var(--adm-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.adm-note a {
+  color: var(--adm-accent);
+}
+
+.adm-warn {
+  color: var(--adm-warn);
+}
+
+.adm-error,
+.adm-bad {
+  color: var(--adm-bad);
+}
+
+.adm-bad em {
+  font-style: normal;
+}
+
+.adm-empty {
+  color: var(--adm-muted);
+}
+
+/* Chart */
+.adm-chart {
+  margin: 0;
+}
+
+.adm-chart-plot {
+  position: relative;
+}
+
+.adm-chart svg {
+  display: block;
+}
+
+.adm-grid {
+  stroke: var(--adm-grid);
+  stroke-width: 1;
+}
+
+.adm-axis {
+  fill: var(--adm-muted);
+  font-size: 11px;
+}
+
+.adm-bar {
+  fill: var(--adm-bar);
+}
+
+.adm-bar.hover {
+  fill: var(--adm-bar-hover);
+}
+
+.adm-chart rect:focus {
+  outline: none;
+}
+
+.adm-tip {
+  position: absolute;
+  top: 4px;
+  z-index: 1;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--adm-border);
+  border-radius: 8px;
+  background: var(--adm-surface);
+  color: var(--adm-text);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+
+.adm-table-toggle summary {
+  margin-top: 6px;
+  color: var(--adm-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* Tables */
+.adm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-table th,
+.adm-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--adm-border);
+  text-align: left;
+}
+
+.adm-table th {
+  color: var(--adm-muted);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.adm-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 20px;
+}
+
+/* Wide tables scroll sideways on narrow screens instead of spilling out. */
+.adm-cols > div,
+.adm-section {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.adm-table td,
+.adm-table th {
+  white-space: nowrap;
+}
+
+/* Settings forms */
+.adm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+}
+
+.adm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.adm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.adm-field span,
+.adm-areas-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.adm-field small,
+.adm-areas small,
+.adm-toggle small {
+  color: var(--adm-muted);
+  font-size: 12px;
+}
+
+.adm-page input[type='number'] {
+  padding: 7px 9px;
+  border: 1px solid var(--adm-border);
+  border-radius: 7px;
+  background: var(--adm-bg);
+  color: var(--adm-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.adm-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.adm-toggle input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+}
+
+.adm-toggle span {
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.adm-areas {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adm-area {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.adm-area label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--adm-muted);
+}
+
+.adm-area input {
+  width: 96px;
+}
+
+.adm-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--adm-muted);
+  font-size: 12px;
+}
+
+.adm-presets button {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.adm-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.adm-form-note {
+  color: var(--adm-muted);
+  font-size: 12px;
+}
+
+.adm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

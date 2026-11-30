@@ -4,7 +4,7 @@ import { logger } from '../shared/logger.js';
 import { CHANNELS } from '../shared/redis.js';
 import { Batcher } from './batcher.js';
 import { HistorySampler } from './sampler.js';
-import type { AisMsg } from './types.js';
+import type { AisMsg, PositionMsg } from './types.js';
 import { writeBatch } from './writer.js';
 
 export interface PipelineOptions {
@@ -17,6 +17,8 @@ export interface PipelineOptions {
   historySampleSeconds?: number;
   /** Also store a point when a moving vessel turns this many degrees (0 = off). */
   historyTurnDegrees?: number;
+  /** AI watch detectors; fed every position after it is written (never blocks or fails a batch). */
+  watch?: { observe(positions: readonly PositionMsg[]): void };
 }
 
 /** Batcher -> DB write -> Redis publish -> zone evaluation -> alert publish. */
@@ -36,6 +38,7 @@ export function createPipeline(opts: PipelineOptions) {
     onFlush: async (batch: AisMsg[]) => {
       const res = await writeBatch(batch, sampler);
       if (res.updated.length) await opts.redis.publish(CHANNELS.vessels, JSON.stringify(res.updated));
+      opts.watch?.observe(batch.filter((m): m is PositionMsg => m.kind === 'position'));
       try {
         await publishAlerts(await evaluateZones(res.latest, opts.alertCooldownMinutes));
       } catch (err) {

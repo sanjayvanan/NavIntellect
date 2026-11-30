@@ -125,6 +125,13 @@ The web app requires signing in, but the map's read endpoints stay open while `A
 | POST | `/api/ai/explain/ship/:mmsi`, `/api/ai/explain/alert/:id`, `/api/ai/guide` | One-shot AI briefing, alert explanation, on-screen guide |
 | GET | `/api/ai/metrics?hours=24` | Admin. Per feature/model/prompt version: runs, requests, cache hits, errors, p50/p95 latency, p50 time to first token, tokens, cost at list price; per tool: calls, failures, average time |
 | GET | `/api/ai/traces?limit=50&feature=copilot` | Admin. Recent AI runs, each with its requests (round, outcome, latency, tokens, tool calls and whether they worked) |
+| GET | `/api/watch/events?status=open\|reviewed\|all&type=&mmsi=&bbox=&hours=72&min_score=&ongoing=&sort=score\|recent&limit=` | Signed in. AI watch events (ships gone dark, one MMSI in two places, loitering or meeting at sea), with the facts and score reasons |
+| GET | `/api/watch/events/:id` | Signed in. One watch event |
+| POST | `/api/watch/events/:id/verdict` | Operator. `{verdict: 'useful' \| 'false_alarm', note?}` |
+| GET | `/api/watch/summary` | Signed in. Detector status (areas, ships tracked, warming up), open counts by type, share marked useful |
+| GET | `/api/admin/dashboard?days=14` | Admin. AI requests/limits today, per user, per day and per feature, cost; AI watch counts and verdicts; feed, database and users |
+| GET, PUT, DELETE | `/api/admin/settings`, `/api/admin/settings/:key` (`ai` \| `watch`) | Admin. Read, save (validated, audited) or reset to `.env` the AI limits/on-off and the AI watch settings. Applied within a minute without a restart |
+| POST | `/api/ai/explain/watch/:id`, `/api/ai/watch/brief` | Gemini: why one watch event may matter; the watch officer's shift brief |
 | GET | `/api/knowledge/search?q=&k=4` | Signed in. Hybrid search (pgvector + full text) over `knowledge/*.md` → `{mode, results: [{source, title, text, score, matched_by}]}` |
 
 ### Ownership scopes (zones, annotations)

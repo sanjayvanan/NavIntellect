@@ -1,3 +1,4 @@
+import { getSettings } from '../settings/appSettings.js';
 import { guardClient, pool } from './pool.js';
 import { logger } from '../shared/logger.js';
 
@@ -54,6 +55,11 @@ export async function storageMaintenance(opts: MaintenanceOptions) {
     .query(`DELETE FROM ai_requests WHERE created_at < now() - make_interval(days => $1)`, [opts.aiTraceRetentionDays ?? 30])
     .then((t) => t.rowCount && logger.info({ ai_traces_pruned: t.rowCount }, 'old AI traces deleted'))
     .catch((err) => logger.warn({ err: (err as Error).message }, 'could not prune AI traces'));
+  // AI watch events: kept as long as the admin's setting says (default WATCH_RETENTION_DAYS).
+  await getSettings('watch')
+    .then((s) => pool.query(`DELETE FROM watch_events WHERE detected_at < now() - make_interval(days => $1)`, [s.retention_days]))
+    .then((t) => t.rowCount && logger.info({ watch_events_pruned: t.rowCount }, 'old watch events deleted'))
+    .catch((err) => logger.warn({ err: (err as Error).message }, 'could not prune watch events'));
 }
 
 /**

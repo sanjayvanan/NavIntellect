@@ -59,6 +59,16 @@ export const RouteIcon = (p) => (
   </Svg>
 )
 
+export const WatchIcon = (p) => (
+  // AI watch: a radar sweep with one contact
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="4.5" />
+    <path d="M12 12l6-6" />
+    <circle cx="15.5" cy="15" r="1.2" fill="currentColor" stroke="none" />
+  </Svg>
+)
+
 export const BellIcon = (p) => (
   <Svg {...p}>
     <path d="M6 16V11a6 6 0 1112 0v5l1.5 2h-15L6 16z" />

@@ -18,6 +18,7 @@
     "migrate": "tsx src/bin/migrate.ts",
     "seed:admin": "tsx src/bin/seed-admin.ts",
     "capture": "tsx scripts/capture-aisstream.ts",
+    "watch:measure": "tsx scripts/watch-measure.ts",
     "replay": "tsx scripts/replay-fixture.ts",
     "eval": "tsx evals/run.ts",
     "knowledge:sync": "tsx scripts/knowledge-sync.ts",

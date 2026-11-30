@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types -- internal component; the project does not use PropTypes */
 import { useDispatch } from 'react-redux'
 import { logout } from '../store/authSlice'
+import { navigate } from '../hooks/usePath'
 import { useIsolateFromMap } from '../hooks/useIsolateFromMap'
 import { displayName, initials } from '../utils/user'
 import { CloseIcon } from './Icons'
@@ -36,6 +37,15 @@ function AccountPanel({ user, theme, onClose }) {
         </svg>
         Theme, layers, settings and your map position are saved to this account and restored when you sign in.
       </p>
+
+      {user?.role === 'admin' && (
+        <button className="account-admin" data-guide="account.admin" onClick={() => navigate('/admin')}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+          </svg>
+          Admin dashboard
+        </button>
+      )}
 
       <button className="account-signout" data-guide="account.signout" onClick={() => dispatch(logout())}>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -5,6 +5,7 @@ import MapComponent from './components/MapComponent'
 import Sidebar from './components/Sidebar'
 import AuthScreen from './components/AuthScreen'
 import Landing from './landing/Landing'
+import AdminDashboard from './admin/AdminDashboard'
 import { navigate, usePath } from './hooks/usePath'
 import BrandMark from './components/BrandMark'
 import { ExitFullscreenIcon, FullscreenIcon, MenuIcon } from './components/Icons'
@@ -72,10 +73,11 @@ const AUTH_PATHS = { '/login': 'signin', '/signup': 'register' }
 
 /**
  * Signed out: the landing page at '/', the sign-in page at '/login' and '/signup'.
- * Signed in: the map, at '/'.
+ * Signed in: the map, at '/'; admins also have the admin dashboard at '/admin'.
  */
 function App() {
   const status = useSelector((state) => state.auth.status)
+  const role = useSelector((state) => state.auth.user?.role)
   const path = usePath()
   const signedIn = status === 'signedIn'
 
@@ -84,7 +86,13 @@ function App() {
     if (signedIn && AUTH_PATHS[path]) navigate('/', { replace: true })
   }, [signedIn, path])
 
+  // /admin is for admins only; anyone else gets the map.
+  useEffect(() => {
+    if (signedIn && path === '/admin' && role !== 'admin') navigate('/', { replace: true })
+  }, [signedIn, path, role])
+
   if (status === 'checking') return <Splash />
+  if (signedIn && path === '/admin' && role === 'admin') return <AdminDashboard />
   if (signedIn) return <Workspace />
   const mode = AUTH_PATHS[path]
   if (mode) {

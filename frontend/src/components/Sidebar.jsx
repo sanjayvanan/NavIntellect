@@ -19,6 +19,7 @@ import {
   SettingsIcon,
   ShapesIcon,
   AiSparkIcon,
+  WatchIcon,
 } from './Icons'
 import { useMap } from 'react-leaflet'
 import L from 'leaflet'
@@ -29,14 +30,15 @@ import { MapObjectsPanel } from '../features/mapObjects'
 import NotificationsPanel from './NotificationsPanel'
 import TrackInfoPanel from './TrackInfoPanel'
 import CopilotPanel from './CopilotPanel'
+import WatchPanel from './WatchPanel'
 import { selectUnreadCount } from '../store/alertsSlice'
 import { loadCopilotStatus } from '../store/copilotSlice'
 import BrandMark from './BrandMark'
 import './Sidebar.css'
 
 // Rail buttons that open a panel, and those whose panel is tall (placed at the top, full height).
-const PANELS = new Set(['copilot', 'mapType', 'objects', 'settings', 'notifications', 'trackInfo'])
-const TALL_PANELS = new Set(['copilot', 'objects', 'notifications', 'trackInfo'])
+const PANELS = new Set(['copilot', 'watch', 'mapType', 'objects', 'settings', 'notifications', 'trackInfo'])
+const TALL_PANELS = new Set(['copilot', 'watch', 'objects', 'notifications', 'trackInfo'])
 
 // Phones: five labelled tabs; everything else is under "More".
 const PHONE_TABS = [
@@ -46,12 +48,13 @@ const PHONE_TABS = [
   { id: 'objects', Icon: ShapesIcon, label: 'Zones' },
   { id: 'more', Icon: MenuIcon, label: 'More' },
 ]
-const MORE_PANELS = new Set(['more', 'mapType', 'settings', 'account'])
+const MORE_PANELS = new Set(['more', 'watch', 'mapType', 'settings', 'account'])
 // Names the shadow-cursor guide points at (data-guide), the same on desktop and phones.
-const GUIDE_NAV = { copilot: 'nav.ai', trackInfo: 'nav.ships', notifications: 'nav.alerts', objects: 'nav.zones', more: 'nav.more', mapType: 'nav.layers', settings: 'nav.settings' }
+const GUIDE_NAV = { copilot: 'nav.ai', watch: 'nav.watch', trackInfo: 'nav.ships', notifications: 'nav.alerts', objects: 'nav.zones', more: 'nav.more', mapType: 'nav.layers', settings: 'nav.settings' }
 
 const sidebarButtons = [
   { id: 'copilot', Icon: AiSparkIcon, label: 'AI copilot' },
+  { id: 'watch', Icon: WatchIcon, label: 'AI watch' },
   { id: 'mapType', Icon: LayersIcon, label: 'Map layers' },
   { id: 'objects', Icon: ShapesIcon, label: 'Graphical objects' },
   { id: 'settings', Icon: SettingsIcon, label: 'Settings' },
@@ -280,6 +283,13 @@ function Sidebar({ rail, fullscreen }) {
               <CloseIcon size={16} />
             </button>
           </div>
+          <button type="button" className="more-row" data-guide="more.watch" onClick={() => setPanel('watch')}>
+            <WatchIcon />
+            <span>
+              AI watch
+              <small>Dark ships, loitering and meetings at sea</small>
+            </span>
+          </button>
           <button type="button" className="more-row" data-guide="more.layers" onClick={() => setPanel('mapType')}>
             <LayersIcon />
             <span>
@@ -329,6 +339,8 @@ function Sidebar({ rail, fullscreen }) {
       {panel === 'trackInfo' && <TrackInfoPanel style={tallStyle} theme={theme} onClose={closePanels} />}
 
       {panel === 'copilot' && <CopilotPanel style={tallStyle} theme={theme} onClose={closePanels} />}
+
+      {panel === 'watch' && <WatchPanel style={tallStyle} theme={theme} onClose={closePanels} />}
 
       {panel === 'mapType' && (
         <div className={`layer-control-panel ${theme}`} style={panelStyle} data-guide-panel="layers">

@@ -110,6 +110,43 @@ export const ALERTS: WorldAlert[] = [
 ];
 
 export const ship = (mmsi: number) => SHIPS.find((s) => s.mmsi === mmsi);
+/** AI watch events (what the rules found), as GET /api/watch/events returns them. */
+export interface WorldWatchEvent {
+  id: string;
+  type: 'dark_gap' | 'dark_jump' | 'position_jump' | 'loiter_at_sea' | 'rendezvous';
+  mmsi: number;
+  other?: number;
+  score: number;
+  minAgo: number;
+  /** Minutes ago it ended; absent = still going on. */
+  endedMinAgo?: number;
+  facts: Record<string, unknown>;
+  reasons: { fact: string; points: number }[];
+}
+
+export const WATCH: WorldWatchEvent[] = [
+  {
+    id: 'w0000001-0000-4000-8000-000000000001', type: 'dark_gap', mmsi: 636001001, score: 78, minAgo: 180,
+    facts: { silent_minutes: 180, last_speed_kn: 11.5, ships_heard_within_20km: 9, reports_in_hour_before: 24 },
+    reasons: [{ fact: 'A moving ship that was heard regularly went silent', points: 40 }, { fact: 'Silent for 180 min', points: 20 }, { fact: '9 other ships within 20 km were still heard', points: 15 }, { fact: 'Was under way at 11.5 kn', points: 5 }],
+  },
+  {
+    id: 'w0000001-0000-4000-8000-000000000002', type: 'rendezvous', mmsi: 419001002, other: 419001003, score: 70, minAgo: 95,
+    facts: { minutes: 95, distance_m: 180, speed_kn: 0.4, other_speed_kn: 0.1, slow_ships_within_1km: 1 },
+    reasons: [{ fact: 'Two slow ships within 500 m, away from crowds', points: 45 }, { fact: 'Together for 95 min', points: 6 }, { fact: 'A tanker is involved (ship-to-ship transfers are mostly between tankers)', points: 10 }, { fact: 'A fishing vessel is involved (often work in pairs)', points: -10 }],
+  },
+  {
+    id: 'w0000001-0000-4000-8000-000000000003', type: 'loiter_at_sea', mmsi: 657001001, score: 41, minAgo: 150,
+    facts: { minutes: 150, within_m: 1000, speed_kn: 0.6, nav_status: 0, slow_ships_within_1km: 0 },
+    reasons: [{ fact: 'Under 2 kn within 1 km, not reporting at anchor or moored', points: 30 }, { fact: 'Stopped for 150 min', points: 3 }],
+  },
+  {
+    id: 'w0000001-0000-4000-8000-000000000004', type: 'position_jump', mmsi: 563001007, score: 35, minAgo: 600, endedMinAgo: 400,
+    facts: { jumps_last_hour: 2, last_jump_km: 46, last_jump_seconds: 60, max_implied_knots: 1490 },
+    reasons: [{ fact: 'One MMSI reported positions further apart than a ship can sail', points: 35 }],
+  },
+];
+
 const inBox = (b: [number, number, number, number], lon: number, lat: number) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
 export const zonesOf = (s: WorldShip) => ZONES.filter((z) => inBox(z.bbox, s.lon, s.lat));
 
@@ -264,6 +301,45 @@ export function worldApi(now = () => Date.now()): ApiGet {
     if (p === '/api/knowledge/search') {
       const text = q.get('q') ?? '';
       return json(200, { mode: 'keyword', results: await searchNotes(text, Number(q.get('k') ?? 4)) });
+    }
+
+    if (p === '/api/watch/summary') {
+      const open = WATCH.filter((w) => t - w.minAgo * 60_000 >= t - 72 * 3_600_000);
+      return json(200, {
+        status: { enabled: true, ships_tracked: SHIPS.length, warming_up: false, messages_per_minute: 120, areas: [[[-60, -180], [70, 180]]] },
+        configured_areas: [[[-60, -180], [70, 180]]],
+        open: { total: open.length, high: open.filter((w) => w.score >= 60).length, by_type: [] },
+        verdicts: { reviewed: 0, useful: 0, useful_share: null, by_type: [] },
+      });
+    }
+
+    if (p === '/api/watch/events') {
+      const since = t - Number(q.get('hours') ?? 72) * 3_600_000;
+      let rows = WATCH.filter((w) => t - Math.min(w.minAgo, w.endedMinAgo ?? 0) * 60_000 >= since);
+      if (q.get('type')) rows = rows.filter((w) => w.type === q.get('type'));
+      if (q.get('mmsi')) rows = rows.filter((w) => w.mmsi === Number(q.get('mmsi')) || w.other === Number(q.get('mmsi')));
+      if (q.get('min_score')) rows = rows.filter((w) => w.score >= Number(q.get('min_score')));
+      if (q.get('ongoing') === 'true') rows = rows.filter((w) => w.endedMinAgo === undefined);
+      const bbox = q.get('bbox')?.split(',').map(Number);
+      if (bbox?.length === 4) rows = rows.filter((w) => inBox(bbox as [number, number, number, number], ship(w.mmsi)!.lon, ship(w.mmsi)!.lat));
+      return json(
+        200,
+        rows
+          .sort((a, b) => b.score - a.score)
+          .slice(0, Number(q.get('limit') ?? 50))
+          .map((w) => {
+            const s = ship(w.mmsi)!;
+            const o = w.other ? ship(w.other)! : null;
+            return {
+              id: w.id, type: w.type, mmsi: w.mmsi, vessel_name: s.name, vessel_type: s.type,
+              other_mmsi: o?.mmsi ?? null, other_vessel_name: o?.name ?? null, other_vessel_type: o?.type ?? null,
+              score: w.score, latitude: s.lat, longitude: s.lon, facts: w.facts, reasons: w.reasons,
+              started_at: new Date(t - w.minAgo * 60_000).toISOString(), detected_at: new Date(t - w.minAgo * 60_000).toISOString(),
+              updated_at: new Date(t - (w.endedMinAgo ?? 1) * 60_000).toISOString(),
+              ended_at: w.endedMinAgo !== undefined ? new Date(t - w.endedMinAgo * 60_000).toISOString() : null, verdict: null,
+            };
+          }),
+      );
     }
 
     if (p === '/api/alerts') {
