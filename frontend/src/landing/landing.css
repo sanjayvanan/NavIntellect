@@ -129,7 +129,7 @@
 
 /* ---------- STATUS TICKER ---------- */
 .nw .ticker{position:relative;z-index:6;background:var(--k1);border-top:1px solid var(--line);border-bottom:1px solid var(--line);overflow:hidden;height:54px;display:flex;align-items:center}
-.nw .ticker .in{display:flex;gap:56px;white-space:nowrap;animation:nw-tick 40s linear infinite;padding-left:56px}
+.nw .ticker .in{display:flex;flex:none;gap:56px;white-space:nowrap;animation:nw-tick 40s linear infinite;padding-left:56px}
 @keyframes nw-tick{to{transform:translateX(-50%)}}
 .nw .ticker span{display:inline-flex;align-items:center;gap:10px;font:500 12px/1 var(--mono);letter-spacing:.14em;color:var(--mu);text-transform:uppercase}
 .nw .ticker span b{color:var(--tx);font-weight:500}
