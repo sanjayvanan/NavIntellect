@@ -1,6 +1,7 @@
 import L from 'leaflet'
 import { shipCategories } from '../config/shipCategories'
 import { normalisePositions, worldSize } from './projection'
+import { glideDuration, glideProgress, MAX_GLIDE_NORM } from './shipMotion'
 import { zoomToBounds } from './navigation'
 
 // The ship arrow from assets/ShipIcon.svg (viewBox 38x33, nose pointing east), centred.
@@ -29,6 +30,12 @@ const LABEL_MAX_COUNT = 400
 
 const SIZE_FACTOR = { small: 0.75, medium: 1, large: 1.35 }
 
+// Smooth movement (see shipMotion.js): while arrows slide to new reports, redraw often enough that
+// the fastest one advances about STEP_PX per frame, within these bounds.
+const STEP_PX = 0.5
+const MIN_FRAME_MS = 16
+const MAX_FRAME_MS = 1000
+
 const colorOf = (ship) => (shipCategories[ship.message_type__id] || shipCategories.default).color
 
 /** Arrow length in px for a zoom level: small when zoomed out, bigger close in. */
@@ -46,6 +53,8 @@ export const ShipCanvasLayer = L.Layer.extend({
     size: 'medium',
     labels: true,
     dark: false,
+    /** Ships slide from one reported position to the next (live updates on). */
+    animate: true,
   },
 
   initialize(options) {
@@ -56,6 +65,9 @@ export const ShipCanvasLayer = L.Layer.extend({
     this._hits = [] // [x, y, ship] of individual ships drawn in the last frame
     this._clusterHits = [] // [x, y, radius, cluster] of cluster bubbles drawn in the last frame
     this._raf = null
+    this._tick = null
+    this._glides = new Map() // mmsi -> { x, y, t0, dur }: slide from (x, y) to the reported position
+    this._shown = { ships: [], xs: new Float64Array(0), ys: new Float64Array(0) } // positions drawn last frame
   },
 
   onAdd(map) {
@@ -85,16 +97,60 @@ export const ShipCanvasLayer = L.Layer.extend({
     map.off('zoomanim', this._onAnimZoom, this)
     this._clearHover()
     if (this._raf) cancelAnimationFrame(this._raf)
+    clearTimeout(this._tick)
     L.DomUtil.remove(this._canvas)
   },
 
   /** ships: legacy rows; selected: the selected ship (drawn on top, never clustered). */
   setData(ships, selected) {
+    const now = Date.now()
+    // Where each ship was drawn last frame and its report then, to slide on to the new report.
+    const before = new Map()
+    const shown = this._shown
+    for (let i = 0; i < shown.ships.length; i++) {
+      if (shown.xs[i] === shown.xs[i]) before.set(shown.ships[i].mmsi, i)
+    }
     this._ships = ships || []
     // Project once per data update; each frame is then a multiply-add per ship.
     this._pos = normalisePositions(this._ships, (s) => s.latitude, (s) => s.longitude)
     this._selected = selected || null
+    const glides = new Map()
+    if (this.options.animate && this._map) {
+      const scale = worldSize(this._map.getZoom())
+      const { xs, ys } = this._pos
+      for (let i = 0; i < this._ships.length; i++) {
+        const ship = this._ships[i]
+        const j = before.get(ship.mmsi)
+        if (j === undefined || xs[i] !== xs[i]) continue
+        const prevTs = shown.ships[j].sensor_timestamp
+        const ts = ship.sensor_timestamp
+        const old = this._glides.get(ship.mmsi)
+        if (!(ts > prevTs)) {
+          // Same report again (e.g. the 60 s refresh): let a slide in progress finish as it was.
+          if (old) glides.set(ship.mmsi, old)
+          continue
+        }
+        // A newer report: slide from where the arrow is now to it, over the real time between reports.
+        const dist = Math.hypot(shown.xs[j] - xs[i], shown.ys[j] - ys[i])
+        if (dist * scale < 0.5 || dist > MAX_GLIDE_NORM) continue // invisible, or a jump not to animate
+        glides.set(ship.mmsi, { x: shown.xs[j], y: shown.ys[j], t0: now, dur: glideDuration(ts - prevTs) })
+      }
+    }
+    this._glides = glides
     this._schedule()
+  },
+
+  /** Where a ship is drawn right now (the selected ship's popup follows it), or null. */
+  displayedLatLng(mmsi) {
+    const { ships, xs, ys } = this._shown
+    if (!this._map) return null
+    for (let i = 0; i < ships.length; i++) {
+      if (ships[i].mmsi !== mmsi || xs[i] !== xs[i]) continue
+      const z = this._map.getZoom()
+      const w = worldSize(z)
+      return this._map.unproject(L.point(xs[i] * w, ys[i] * w), z)
+    }
+    return null
   },
 
   /** Display options: { clustering, size: 'small'|'medium'|'large', labels, dark }. */
@@ -156,9 +212,31 @@ export const ShipCanvasLayer = L.Layer.extend({
     const origin = map.getPixelBounds().min // world pixel of the container's top-left corner
     const margin = 30
 
-    // 1. Visible ships in container pixels (normalised Mercator × world size − viewport origin).
+    // 0. Where each ship is drawn now: its reported position, or on its way there from where it
+    //    was drawn when that report came in (see shipMotion.js). Never beyond the latest report.
     const ships = this._ships
-    const { xs, ys } = this._pos
+    const now = Date.now()
+    const n = ships.length
+    let xs = this._pos.xs
+    let ys = this._pos.ys
+    if (this.options.animate && this._glides.size) {
+      xs = Float64Array.from(xs)
+      ys = Float64Array.from(ys)
+      for (let i = 0; i < n; i++) {
+        const g = this._glides.get(ships[i].mmsi)
+        if (!g) continue
+        const f = glideProgress(g.t0, g.dur, now)
+        if (f >= 1) {
+          this._glides.delete(ships[i].mmsi)
+          continue
+        }
+        xs[i] = g.x + (xs[i] - g.x) * f
+        ys[i] = g.y + (ys[i] - g.y) * f
+      }
+    }
+    this._shown = { ships, xs, ys }
+
+    // 1. Visible ships in container pixels (normalised Mercator × world size − viewport origin).
     const scale = worldSize(zoom)
     const visible = []
     for (let i = 0; i < ships.length; i++) {
@@ -248,7 +326,11 @@ export const ShipCanvasLayer = L.Layer.extend({
 
     if (this._selected?.latitude != null) {
       const s = this._selected
-      const p = map.latLngToContainerPoint([s.latitude, s.longitude])
+      const si = ships.findIndex((x) => x.mmsi === s.mmsi)
+      const p =
+        si >= 0 && xs[si] === xs[si]
+          ? L.point(xs[si] * scale - origin.x, ys[si] * scale - origin.y)
+          : map.latLngToContainerPoint([s.latitude, s.longitude])
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.beginPath()
       ctx.arc(p.x, p.y, len * 1.3, 0, Math.PI * 2)
@@ -263,6 +345,39 @@ export const ShipCanvasLayer = L.Layer.extend({
     }
     this._hits = hits
     this._clusterHits = clusterHits
+    this.options.onDrawn?.()
+    if (this.options.animate) this._scheduleMotion(visible, now, scale)
+  },
+
+  /**
+   * While arrows slide to new reports, redraws often enough that the fastest visible one advances
+   * about STEP_PX per frame (zoomed out that is rarely). With no slide in progress nothing runs.
+   */
+  _scheduleMotion(visible, now, scale) {
+    clearTimeout(this._tick)
+    this._tick = null
+    if (!this._glides.size) return
+    const { xs, ys } = this._pos
+    let fastest = 0 // px per ms
+    const consider = (i, ship) => {
+      const g = this._glides.get(ship.mmsi)
+      if (!g) return
+      const speed = (Math.hypot(xs[i] - g.x, ys[i] - g.y) * scale) / g.dur
+      if (speed > fastest) fastest = speed
+    }
+    for (const v of visible) consider(v.i, v.ship)
+    const si = this._selected ? this._ships.findIndex((x) => x.mmsi === this._selected.mmsi) : -1
+    if (si >= 0) consider(si, this._ships[si])
+    if (!fastest) {
+      // Only off-screen ships are sliding: check again later (they may scroll into view).
+      this._tick = setTimeout(() => this._schedule(), MAX_FRAME_MS)
+      return
+    }
+    const wait = Math.min(MAX_FRAME_MS, Math.max(MIN_FRAME_MS, STEP_PX / fastest))
+    this._tick = setTimeout(() => {
+      this._tick = null
+      this._schedule()
+    }, wait)
   },
 
   _arrow(ctx, dpr, x, y, courseDeg, len, color) {

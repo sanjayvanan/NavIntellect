@@ -5,6 +5,7 @@ import { AiBudget } from '../../ai/budget.js';
 import { config } from '../../config.js';
 import { audit } from '../../db/audit.js';
 import { pool, withTransaction } from '../../db/pool.js';
+import { maintenanceOptionsFromSettings, pruneVessels, storageMaintenance } from '../../db/maintenance.js';
 import { buildScenario, SHIP_TYPES } from '../../sim/scenario.js';
 import { toVoyage } from '../../sim/simulator.js';
 import { voyageAt } from '../../sim/voyage.js';
@@ -25,7 +26,22 @@ import { HttpError, parse } from '../errors.js';
  *   POST   /api/admin/simulations                 start one: { name?, ship_type, from: [lat, lon], to, speed_kn, interval_s, scenario, scenario_minutes }
  *   POST   /api/admin/simulations/:group/stop     stop sending reports (the ship stays on the map until it ages out)
  *   DELETE /api/admin/simulations/:group          stop and remove every trace: map, history, alerts, watch events
+ *   GET    /api/admin/storage                     database size, what uses it, track history per day
+ *   POST   /api/admin/storage/cleanup             { target, keep_days }: delete one kind of data older than keep_days now
+ *   POST   /api/admin/storage/maintenance         run the retention rules and size guard now
  */
+
+/** What can be cleaned up by hand, and how. Tables not listed are never deleted from here. */
+const CLEANUP_TARGETS = ['tracks', 'map', 'ships', 'alerts', 'watch', 'ai_traces', 'audit'] as const;
+const cleanupBody = z.object({ target: z.enum(CLEANUP_TARGETS), keep_days: z.number().int().min(1).max(3650) });
+const DELETE_SQL: Record<string, { table: string; sql: string }> = {
+  map: { table: 'vessel_latest', sql: `DELETE FROM vessel_latest WHERE ts < now() - make_interval(days => $1)` },
+  alerts: { table: 'alerts', sql: `DELETE FROM alerts WHERE created_at < now() - make_interval(days => $1)` },
+  watch: { table: 'watch_events', sql: `DELETE FROM watch_events WHERE detected_at < now() - make_interval(days => $1)` },
+  ai_traces: { table: 'ai_requests', sql: `DELETE FROM ai_requests WHERE created_at < now() - make_interval(days => $1)` },
+  audit: { table: 'audit_log', sql: `DELETE FROM audit_log WHERE created_at < now() - make_interval(days => $1)` },
+};
+const dbBytes = async () => Number((await pool.query<{ b: string }>(`SELECT pg_database_size(current_database())::text AS b`)).rows[0]!.b);
 
 const MAX_ACTIVE_SIM_SHIPS = 20;
 const latLon = z.tuple([z.number().min(-85).max(85), z.number().min(-180).max(180)]);
@@ -55,11 +71,12 @@ export async function adminRoutes(app: FastifyInstance, opts: { redis: Redis }) 
   });
 
   app.get('/api/admin/settings', admin, async () => {
-    const [ai, watch] = await Promise.all([getSettingsWithMeta('ai', true), getSettingsWithMeta('watch', true)]);
+    const [ai, watch, storage] = await Promise.all([getSettingsWithMeta('ai', true), getSettingsWithMeta('watch', true), getSettingsWithMeta('storage', true)]);
     const defaults = envDefaults();
     return {
       ai: { ...ai, defaults: defaults.ai },
       watch: { ...watch, defaults: defaults.watch },
+      storage: { ...storage, defaults: defaults.storage },
       // Read-only here: secrets and the model stay in .env.
       server: { gemini_key_set: Boolean(config.GEMINI_API_KEY), model: config.GEMINI_MODEL, embed_model: config.GEMINI_EMBED_MODEL },
     };
@@ -186,6 +203,81 @@ export async function adminRoutes(app: FastifyInstance, opts: { redis: Redis }) 
       await audit(req.user!.id, 'simulation.remove', 'simulation', group, { mmsis }, c);
       return { removed: mmsis.length };
     });
+  });
+
+  // ---------------------------------------------------------------- storage
+
+  app.get('/api/admin/storage', admin, async () => {
+    const [total, tables, days, counts, settings] = await Promise.all([
+      dbBytes(),
+      pool.query<{ grp: string; bytes: string }>(
+        `SELECT CASE WHEN c.relname ~ '^vessel_positions' THEN 'vessel_positions'
+                     WHEN c.relname ~ '^vessel_tracks' THEN 'vessel_tracks' ELSE c.relname END AS grp,
+                sum(pg_total_relation_size(c.oid))::text AS bytes
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = current_schema() AND c.relkind = 'r'
+         GROUP BY 1 ORDER BY sum(pg_total_relation_size(c.oid)) DESC`,
+      ),
+      pool.query<{ day: Date; bytes: string }>(`SELECT day, bytes::text FROM track_partitions() ORDER BY day`),
+      pool.query(
+        `SELECT (SELECT count(*) FROM vessel_latest)::int AS map_ships,
+                (SELECT min(ts) FROM vessel_latest) AS map_oldest,
+                (SELECT count(*) FROM vessels)::int AS ships,
+                (SELECT count(*) FROM alerts)::int AS alerts, (SELECT min(created_at) FROM alerts) AS alerts_oldest,
+                (SELECT count(*) FROM watch_events)::int AS watch, (SELECT min(detected_at) FROM watch_events) AS watch_oldest,
+                (SELECT count(*) FROM ai_requests)::int AS ai_traces, (SELECT min(created_at) FROM ai_requests) AS ai_traces_oldest,
+                (SELECT count(*) FROM audit_log)::int AS audit, (SELECT min(created_at) FROM audit_log) AS audit_oldest`,
+      ),
+      getSettings('storage'),
+    ]);
+    const schemaBytes = tables.rows.reduce((n, r) => n + Number(r.bytes), 0);
+    return {
+      total_bytes: total,
+      limit_mb: settings.db_limit_mb,
+      guard_percent: settings.guard_percent,
+      tables: [
+        ...tables.rows.map((r) => ({ table: r.grp, bytes: Number(r.bytes) })),
+        // Supabase's own schemas (auth, storage, extensions) and Postgres internals count too.
+        { table: '_other', bytes: Math.max(0, total - schemaBytes) },
+      ],
+      track_days: days.rows.map((r) => ({ day: r.day.toISOString().slice(0, 10), bytes: Number(r.bytes) })),
+      counts: counts.rows[0],
+    };
+  });
+
+  app.post('/api/admin/storage/cleanup', admin, async (req) => {
+    const { target, keep_days } = parse(cleanupBody, req.body ?? {});
+    const before = await dbBytes();
+    let deleted = 0;
+    let unit = 'rows';
+    if (target === 'tracks') {
+      // Whole days of history: dropping a partition gives the space back at once. Today is always kept.
+      const { rows } = await pool.query<{ n: number }>(
+        `SELECT drop_track_partitions_before(date_trunc('day', now(), 'UTC') - make_interval(days => $1 - 1)) AS n`,
+        [keep_days],
+      );
+      deleted = rows[0]!.n;
+      unit = 'days';
+    } else if (target === 'ships') {
+      deleted = await pruneVessels(keep_days);
+    } else {
+      const d = DELETE_SQL[target]!;
+      deleted = (await pool.query(d.sql, [keep_days])).rowCount ?? 0;
+      // Lets Postgres reuse the space at once (the file itself only shrinks with VACUUM FULL).
+      if (deleted) await pool.query(`VACUUM (ANALYZE) ${d.table}`).catch(() => {});
+    }
+    if (target === 'ships' && deleted) await pool.query(`VACUUM (ANALYZE) vessels`).catch(() => {});
+    const after = await dbBytes();
+    await audit(req.user!.id, 'storage.cleanup', 'storage', null, { target, keep_days, deleted, unit });
+    return { target, keep_days, deleted, unit, before_bytes: before, after_bytes: after };
+  });
+
+  app.post('/api/admin/storage/maintenance', admin, async (req) => {
+    const before = await dbBytes();
+    await storageMaintenance(await maintenanceOptionsFromSettings());
+    const after = await dbBytes();
+    await audit(req.user!.id, 'storage.maintenance', 'storage', null, {});
+    return { before_bytes: before, after_bytes: after };
   });
 
   app.get('/api/admin/dashboard', admin, async (req) => {
@@ -322,7 +414,7 @@ export async function adminRoutes(app: FastifyInstance, opts: { redis: Redis }) 
       system: {
         ingest: ingest ? JSON.parse(ingest) : null,
         db_mb: sys.rows[0]!.db_mb,
-        db_limit_mb: config.DB_SIZE_LIMIT_MB,
+        db_limit_mb: (await getSettings('storage')).db_limit_mb,
         ships_last_hour: sys.rows[0]!.ships_last_hour,
         open_alerts: sys.rows[0]!.open_alerts,
         users_by_role: sys.rows[0]!.roles ?? {},

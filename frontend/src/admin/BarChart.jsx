@@ -49,7 +49,7 @@ function BarChart({ rows, value, label, tip, unit = '' }) {
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
           {ticks.map((t) => (
             <g key={t}>
-              <line className="adm-grid" x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} />
+              <line className="adm-gridline" x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} />
               <text className="adm-axis" x={PAD.left - 6} y={y(t) + 4} textAnchor="end">
                 {Number.isInteger(t) ? t : t.toFixed(1)}
               </text>

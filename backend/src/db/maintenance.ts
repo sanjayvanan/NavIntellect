@@ -14,8 +14,39 @@ export interface MaintenanceOptions {
   /** Ship static data (vessels) not heard for this long is deleted; at least the other retentions. */
   vesselsRetentionDays?: number;
   dbSizeLimitMb: number;
+  /** Share of dbSizeLimitMb (0-1) above which the guard drops old track days (default 0.85). */
+  guardShare?: number;
   /** AI request traces older than this are deleted (default 30 days). */
   aiTraceRetentionDays?: number;
+  /** Zone alerts older than this are deleted (default: kept). */
+  alertsRetentionDays?: number;
+  /** Audit log entries older than this are deleted (default: kept). */
+  auditRetentionDays?: number;
+}
+
+/** Maintenance options from the admin's storage settings (app_settings, .env as the default). */
+export async function maintenanceOptionsFromSettings(): Promise<MaintenanceOptions> {
+  const s = await getSettings('storage', true);
+  return {
+    rawRetentionHours: s.raw_hours,
+    tracksRetentionDays: s.track_days,
+    latestRetentionDays: s.latest_days,
+    vesselsRetentionDays: s.vessels_days,
+    dbSizeLimitMb: s.db_limit_mb,
+    guardShare: s.guard_percent / 100,
+    aiTraceRetentionDays: s.ai_trace_days,
+    alertsRetentionDays: s.alerts_days,
+    auditRetentionDays: s.audit_days,
+  };
+}
+
+/** Deletes rows older than `days` from a small table (alerts, logs). Never throws. */
+async function pruneOlder(table: 'alerts' | 'audit_log' | 'ai_requests', column: string, days: number | undefined, what: string) {
+  if (!days) return;
+  await pool
+    .query(`DELETE FROM ${table} WHERE ${column} < now() - make_interval(days => $1)`, [days])
+    .then((t) => t.rowCount && logger.info({ [what]: t.rowCount }, `old ${table} rows deleted`))
+    .catch((err) => logger.warn({ err: (err as Error).message, table }, 'could not prune'));
 }
 
 /** Packs every closed hour (minus the lateness margin) into vessel_tracks. Returns points packed. */
@@ -49,12 +80,11 @@ export async function storageMaintenance(opts: MaintenanceOptions) {
   const r = { ...rows[0]!, latest_pruned: del.rowCount ?? 0, vessels_pruned: vessels };
   if (r.raw_created || r.tracks_created || r.raw_dropped || r.tracks_dropped || r.latest_pruned || r.vessels_pruned) logger.info(r, 'storage maintenance');
   await reindexBloated();
-  await storageGuard(opts.dbSizeLimitMb);
+  await storageGuard(opts.dbSizeLimitMb, opts.guardShare);
   // After the guard: a failure here must never skip the size check.
-  await pool
-    .query(`DELETE FROM ai_requests WHERE created_at < now() - make_interval(days => $1)`, [opts.aiTraceRetentionDays ?? 30])
-    .then((t) => t.rowCount && logger.info({ ai_traces_pruned: t.rowCount }, 'old AI traces deleted'))
-    .catch((err) => logger.warn({ err: (err as Error).message }, 'could not prune AI traces'));
+  await pruneOlder('ai_requests', 'created_at', opts.aiTraceRetentionDays ?? 30, 'ai_traces_pruned');
+  await pruneOlder('alerts', 'created_at', opts.alertsRetentionDays, 'alerts_pruned');
+  await pruneOlder('audit_log', 'created_at', opts.auditRetentionDays, 'audit_pruned');
   // AI watch events: kept as long as the admin's setting says (default WATCH_RETENTION_DAYS).
   await getSettings('watch')
     .then((s) => pool.query(`DELETE FROM watch_events WHERE detected_at < now() - make_interval(days => $1)`, [s.retention_days]))
@@ -164,7 +194,7 @@ function quoteIndex(name: string) {
  * Keeps the database under its plan limit (Supabase makes an over-limit database read-only):
  * above 85 % of the limit, drops the oldest past day of packed tracks (never today's or future days).
  */
-export async function storageGuard(limitMb: number): Promise<number> {
+export async function storageGuard(limitMb: number, share = 0.85): Promise<number> {
   let dropped = 0;
   for (;;) {
     const { rows } = await pool.query<{ size: string; oldest: string | null }>(
@@ -173,7 +203,7 @@ export async function storageGuard(limitMb: number): Promise<number> {
     );
     const { size, oldest } = rows[0]!;
     const sizeMb = Number(size) / 1024 / 1024;
-    if (sizeMb < limitMb * 0.85) return dropped;
+    if (sizeMb < limitMb * share) return dropped;
     if (!oldest) {
       logger.warn({ sizeMb: Math.round(sizeMb), limitMb }, 'database near its size limit; only today\'s tracks left, nothing dropped');
       return dropped;
@@ -189,7 +219,10 @@ function quoteIdent(name: string) {
   return `"${name}"`;
 }
 
-/** Starts periodic jobs; returns a stop function. */
+/**
+ * Starts periodic jobs; returns a stop function. Every cycle reads the admin's storage settings
+ * (Admin dashboard → Storage); `opts` is only used if they cannot be read.
+ */
 export function startMaintenance(opts: MaintenanceOptions) {
   const run = (name: string, fn: () => Promise<unknown>) => () =>
     fn().catch((err) => logger.error({ err, job: name }, 'maintenance job failed'));
@@ -198,7 +231,7 @@ export function startMaintenance(opts: MaintenanceOptions) {
     const t0 = Date.now();
     const packed = await compactTracks();
     if (packed) logger.info({ packed, ms: Date.now() - t0 }, 'tracks compacted');
-    await storageMaintenance(opts);
+    await storageMaintenance(await maintenanceOptionsFromSettings().catch(() => opts));
   });
   void cycle();
   const t = setInterval(cycle, 10 * 60_000);

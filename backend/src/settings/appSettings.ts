@@ -33,15 +33,35 @@ export const aiSettingsSchema = z.object({
   per_minute: z.number().int().min(1).max(10_000),
 });
 
+/** How long each kind of data is kept, and the size guard (Admin dashboard → Storage). */
+export const storageSettingsSchema = z.object({
+  /** Raw positions (the last hours, before they are packed into tracks). */
+  raw_hours: z.number().int().min(2).max(48),
+  /** Packed track history (ship paths). Usually the biggest table. */
+  track_days: z.number().int().min(1).max(60),
+  /** Ships not heard for this long leave the live map. */
+  latest_days: z.number().int().min(1).max(60),
+  /** Ship details (name, type, size) of ships not heard for this long. */
+  vessels_days: z.number().int().min(1).max(365),
+  alerts_days: z.number().int().min(1).max(365),
+  ai_trace_days: z.number().int().min(1).max(365),
+  audit_days: z.number().int().min(7).max(3650),
+  /** The database plan's size limit (Supabase free plan: 500 MB). */
+  db_limit_mb: z.number().int().min(100).max(1_000_000),
+  /** Above this share of the limit, the oldest day of tracks is dropped until it is below again. */
+  guard_percent: z.number().int().min(50).max(95),
+});
+
 export type WatchSettingsValue = z.infer<typeof watchSettingsSchema>;
+export type StorageSettingsValue = z.infer<typeof storageSettingsSchema>;
 export type AiSettingsValue = z.infer<typeof aiSettingsSchema>;
 
-const SCHEMAS = { watch: watchSettingsSchema, ai: aiSettingsSchema } as const;
+const SCHEMAS = { watch: watchSettingsSchema, ai: aiSettingsSchema, storage: storageSettingsSchema } as const;
 export type SettingsKey = keyof typeof SCHEMAS;
 export type SettingsValue<K extends SettingsKey> = z.infer<(typeof SCHEMAS)[K]>;
 
 /** The .env values: the defaults until an admin saves something. */
-export function envDefaults(): { watch: WatchSettingsValue; ai: AiSettingsValue } {
+export function envDefaults(): { watch: WatchSettingsValue; ai: AiSettingsValue; storage: StorageSettingsValue } {
   return {
     watch: {
       enabled: config.WATCH_ENABLED,
@@ -59,10 +79,21 @@ export function envDefaults(): { watch: WatchSettingsValue; ai: AiSettingsValue 
       user_daily_limit: config.AI_USER_DAILY_LIMIT,
       per_minute: config.AI_RPM,
     },
+    storage: {
+      raw_hours: config.RAW_RETENTION_HOURS,
+      track_days: config.TRACKS_RETENTION_DAYS,
+      latest_days: config.LATEST_RETENTION_DAYS,
+      vessels_days: config.VESSELS_RETENTION_DAYS,
+      alerts_days: config.ALERTS_RETENTION_DAYS,
+      ai_trace_days: config.AI_TRACE_RETENTION_DAYS,
+      audit_days: config.AUDIT_RETENTION_DAYS,
+      db_limit_mb: config.DB_SIZE_LIMIT_MB,
+      guard_percent: 85,
+    },
   };
 }
 
-export const settingsKeySchema = z.enum(['ai', 'watch']);
+export const settingsKeySchema = z.enum(['ai', 'watch', 'storage']);
 
 const CACHE_MS = 10_000;
 const cache = new Map<SettingsKey, { at: number; value: unknown; meta: Meta }>();

@@ -5,7 +5,9 @@ import { adminApi } from '../services/admin'
 import { navigate } from '../hooks/usePath'
 import { WATCH_TYPES } from '../utils/watchText'
 import BarChart from './BarChart'
+import Section from './Section'
 import SimulatorSection from './SimulatorSection'
+import StorageSection from './StorageSection'
 import './AdminDashboard.css'
 
 const FEATURE_LABEL = {
@@ -40,18 +42,6 @@ function Tile({ label, value, sub, meter }) {
       )}
       {sub && <span className="adm-tile-sub">{sub}</span>}
     </div>
-  )
-}
-
-function Section({ title, children, aside }) {
-  return (
-    <section className="adm-section">
-      <header>
-        <h2>{title}</h2>
-        {aside}
-      </header>
-      {children}
-    </section>
   )
 }
 
@@ -173,10 +163,12 @@ function AiSection({ d, settings, onSaved }) {
   const ai = d.ai
   return (
     <Section
-      title="AI (Gemini)"
+      id="ai"
+      code="01"
+      title="AI · Gemini"
       aside={
         <span className={`adm-pill ${ai.enabled ? 'on' : 'off'}`}>
-          {!ai.key_set ? 'No API key on the server' : ai.enabled ? `On · ${ai.model}` : 'Switched off'}
+          {!ai.key_set ? 'No API key on the server' : ai.enabled ? `Online · ${ai.model}` : 'Switched off'}
         </span>
       }
     >
@@ -322,7 +314,7 @@ function WatchSection({ d, settings, onSaved }) {
         ? `Warming up · ${fmt(s.ships_tracked)} ships`
         : `Watching ${fmt(s.ships_tracked)} ships · ${fmt(s.messages_per_minute)} reports/min`
   return (
-    <Section title="AI watch" aside={<span className={`adm-pill ${s?.enabled && !s.warming_up ? 'on' : 'off'}`}>{statusText}</span>}>
+    <Section id="watch" code="02" title="AI watch" aside={<span className={`adm-pill ${s?.enabled && !s.warming_up ? 'on' : 'off'}`}>{statusText}</span>}>
       <div className="adm-tiles">
         <Tile label="Open events (72 h)" value={fmt(w.open.total)} sub={`${fmt(w.open.high)} scored 60 or more`} />
         <Tile label="Reviewed by operators" value={fmt(w.verdicts.reviewed)} sub={w.verdicts.useful_share != null ? `${Math.round(w.verdicts.useful_share * 100)}% marked useful` : 'None yet'} />
@@ -385,7 +377,7 @@ function SystemSection({ d }) {
   const sys = d.system
   const ing = sys.ingest
   return (
-    <Section title="System">
+    <Section id="system" code="05" title="System">
       <div className="adm-tiles">
         <Tile label="AIS feed" value={ing ? (ing.connected ? 'Connected' : 'Disconnected') : 'Ingestor not running'} sub={ing ? `${ing.msgPerSec} messages/s` : null} />
         <Tile label="Ships heard, last hour" value={fmt(sys.ships_last_hour)} />
@@ -438,45 +430,112 @@ function AdminDashboard() {
     load()
   }
 
+  const sections = [
+    ['ai', '01', 'AI · Gemini'],
+    ['watch', '02', 'AI watch'],
+    ['sim', '03', 'Simulator'],
+    ['storage', '04', 'Storage'],
+    ['system', '05', 'System'],
+  ]
+  const go = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const feed = data?.system?.ingest
+  const lights = data
+    ? {
+        ai: data.ai.enabled ? 'ok' : 'off',
+        watch: !data.watch.status ? 'off' : data.watch.status.warming_up ? 'warn' : data.watch.status.enabled ? 'ok' : 'off',
+        sim: feed ? 'ok' : 'off',
+        storage: data.system.db_mb / data.system.db_limit_mb >= 0.85 ? 'bad' : data.system.db_mb / data.system.db_limit_mb >= 0.7 ? 'warn' : 'ok',
+        system: feed?.connected ? 'ok' : feed ? 'warn' : 'bad',
+      }
+    : {}
+
   return (
     <div className={`adm-page ${theme}`}>
-      <header className="adm-header">
-        <div>
-          <h1>Admin dashboard</h1>
-          <p>AI usage and limits, the AI watch, the ship simulator and system health.</p>
-        </div>
-        <div className="adm-header-actions">
-          <label>
-            <span className="adm-sr">Period</span>
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-              <option value={7}>Last 7 days</option>
-              <option value={14}>Last 14 days</option>
-              <option value={30}>Last 30 days</option>
-            </select>
-          </label>
-          <button type="button" onClick={() => load()} disabled={loading}>
-            {loading ? 'Loading…' : 'Refresh'}
+      <div className="adm-shell">
+        <aside className="adm-nav" aria-label="Dashboard sections">
+          <div className="adm-brand">
+            <span className="adm-brand-mark" aria-hidden="true" />
+            <span>
+              NAV·INTELLECT
+              <small>Control console</small>
+            </span>
+          </div>
+          <nav>
+            {sections.map(([id, code, label]) => (
+              <button key={id} type="button" onClick={() => go(id)}>
+                <span className="adm-nav-code">{code}</span>
+                <span className="adm-nav-label">{label}</span>
+                <span className={`adm-led ${lights[id] ?? 'off'}`} aria-hidden="true" />
+              </button>
+            ))}
+          </nav>
+          <button type="button" className="adm-back" onClick={() => navigate('/')}>
+            ← Back to map
           </button>
-          <button type="button" className="adm-primary" onClick={() => navigate('/')}>
-            Back to map
-          </button>
-        </div>
-      </header>
+        </aside>
 
-      {error && (
-        <p className="adm-note adm-error" role="alert">
-          {error}
-        </p>
-      )}
-      {!data && !error && <p className="adm-empty">Loading…</p>}
-      {data && settings && (
-        <main className="adm-main">
-          <AiSection d={data} settings={settings} onSaved={onSaved} />
-          <WatchSection d={data} settings={settings} onSaved={onSaved} />
-          <SimulatorSection watchSettings={settings.watch.value} ingestRunning={Boolean(data.system.ingest)} />
-          <SystemSection d={data} />
-        </main>
-      )}
+        <div className="adm-content">
+          <header className="adm-header">
+            <div>
+              <span className="adm-eyebrow">Administration</span>
+              <h1>Control console</h1>
+            </div>
+            <div className="adm-header-actions">
+              <Clock />
+              <label>
+                <span className="adm-sr">Period</span>
+                <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                  <option value={7}>7 days</option>
+                  <option value={14}>14 days</option>
+                  <option value={30}>30 days</option>
+                </select>
+              </label>
+              <button type="button" className="adm-ghost" onClick={() => load()} disabled={loading}>
+                {loading ? 'Syncing…' : 'Refresh'}
+              </button>
+            </div>
+          </header>
+
+          {error && (
+            <p className="adm-note adm-error" role="alert">
+              {error}
+            </p>
+          )}
+          {!data && !error && <p className="adm-empty">Loading…</p>}
+          {data && settings && (
+            <main className="adm-main">
+              <AiSection d={data} settings={settings} onSaved={onSaved} />
+              <WatchSection d={data} settings={settings} onSaved={onSaved} />
+              <SimulatorSection watchSettings={settings.watch.value} ingestRunning={Boolean(data.system.ingest)} />
+              <StorageSection settings={settings} watchSettings={settings.watch.value} SettingsForm={SettingsForm} NumberField={NumberField} onSaved={onSaved} />
+              <SystemSection d={data} />
+            </main>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** UTC and local time, like a bridge clock. */
+function Clock() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const utc = now.toISOString().slice(11, 19)
+  const local = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  return (
+    <div className="adm-clock" aria-label={`UTC ${utc}`}>
+      <span>
+        <small>UTC</small>
+        {utc}
+      </span>
+      <span>
+        <small>LOCAL</small>
+        {local}
+      </span>
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { MapContainer, TileLayer, CircleMarker, Polyline, Rectangle, Tooltip, us
 import 'leaflet/dist/leaflet.css'
 import { adminApi } from '../services/admin'
 import { navigate } from '../hooks/usePath'
+import Section from './Section'
 
 /**
  * Simulator: pick a start and an end on the map and a simulated ship sails between them. The
@@ -152,11 +153,12 @@ function SimulatorSection({ watchSettings, ingestRunning }) {
   const running = sims.filter((s) => !s.stopped_at && s.status !== 'arrived')
 
   return (
-    <section className="adm-section">
-      <header>
-        <h2>Simulator</h2>
-        <span className={`adm-pill ${running.length ? 'on' : 'off'}`}>{running.length ? `${running.length} simulated ships running` : 'Nothing running'}</span>
-      </header>
+    <Section
+      id="sim"
+      code="03"
+      title="Simulator"
+      aside={<span className={`adm-pill ${running.length ? 'on' : 'off'}`}>{running.length ? `${running.length} simulated ships running` : 'Nothing running'}</span>}
+    >
       <p className="adm-note" style={{ marginTop: 0 }}>
         Send an artificial ship from one place to another to check that the live map, zone alerts and the AI watch work. Its reports go through the same
         pipeline as real AIS. Simulated ships have MMSIs starting with 999 and the destination SIMULATION.
@@ -178,13 +180,13 @@ function SimulatorSection({ watchSettings, ingestRunning }) {
             )}
           </div>
           <MapContainer center={[14, 78]} zoom={4} className="sim-leaflet" worldCopyJump>
-            <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap contributors" />
+            <TileLayer url="https://cartodb-basemaps-{s}.global.ssl.fastly.net/dark_all/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap contributors &copy; CARTO" />
             <ClickToPick onPick={pick} />
             {(watchSettings?.areas || []).map(([[a, b], [c, d]], i) => (
               // Not interactive, so clicks inside a watch area still place the route points.
-              <Rectangle key={i} bounds={[[a, b], [c, d]]} interactive={false} pathOptions={{ color: '#7c3aed', weight: 1, dashArray: '4 4', fillOpacity: 0.04 }} />
+              <Rectangle key={i} bounds={[[a, b], [c, d]]} interactive={false} pathOptions={{ color: '#d6a54a', weight: 1, dashArray: '4 4', fillOpacity: 0.05 }} />
             ))}
-            {from && to && <Polyline positions={[from, to]} interactive={false} pathOptions={{ color: '#2563eb', weight: 2, dashArray: '6 6' }} />}
+            {from && to && <Polyline positions={[from, to]} interactive={false} pathOptions={{ color: '#6eb6ff', weight: 2, dashArray: '6 6' }} />}
             {from && <CircleMarker center={from} radius={7} interactive={false} pathOptions={{ color: '#fff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 }} />}
             {to && <CircleMarker center={to} radius={7} interactive={false} pathOptions={{ color: '#fff', weight: 2, fillColor: '#dc2626', fillOpacity: 1 }} />}
             {running.filter((s) => s.position).map((s) => (
@@ -194,7 +196,7 @@ function SimulatorSection({ watchSettings, ingestRunning }) {
             ))}
           </MapContainer>
           <small className="sim-hint">
-            {picking ? `Click the map to place the ${picking === 'from' ? 'start' : 'end'}.` : 'Route set. Click Start or End above to move a point.'} Dashed purple
+            {picking ? `Click the map to place the ${picking === 'from' ? 'start' : 'end'}.` : 'Route set. Click Start or End above to move a point.'} Dashed brass
             boxes are the AI watch areas; orange dots are simulated ships now.
           </small>
         </div>
@@ -337,7 +339,7 @@ function SimulatorSection({ watchSettings, ingestRunning }) {
       ) : (
         <p className="adm-empty">No simulations yet. Pick a start and an end on the map, then Start simulation.</p>
       )}
-    </section>
+    </Section>
   )
 }
 

@@ -310,6 +310,8 @@ function ShipLayer() {
     const layer = new ShipCanvasLayer({
       onSelect: (ship) => selectRef.current(ship),
       onEmptyClick: () => dispatch(setSelectedShip(null)),
+      // The selected ship's popup follows its arrow as it moves between reports.
+      onDrawn: () => followSelected(layer),
     })
     layer.addTo(map)
     layerRef.current = layer
@@ -323,12 +325,25 @@ function ShipLayer() {
     }
   }, [map, dispatch])
 
-  // Display settings from the Settings panel / toolbar.
+  // Display settings from the Settings panel / toolbar. Ships move smoothly while live updates are on.
   const displayRef = useRef(null)
-  displayRef.current = { clustering, size: shipSize, labels: showLabels, dark: theme === 'dark' }
+  displayRef.current = { clustering, size: shipSize, labels: showLabels, dark: theme === 'dark', animate: liveUpdates }
   useEffect(() => {
-    layerRef.current?.setDisplay({ clustering, size: shipSize, labels: showLabels, dark: theme === 'dark' })
-  }, [clustering, shipSize, showLabels, theme])
+    layerRef.current?.setDisplay({ clustering, size: shipSize, labels: showLabels, dark: theme === 'dark', animate: liveUpdates })
+  }, [clustering, shipSize, showLabels, theme, liveUpdates])
+
+  // Keeps the open popup on the selected ship's arrow (which moves between reports).
+  const followSelected = (layer) => {
+    const popup = popupRef.current
+    const mmsi = selectedRef.current?.mmsi
+    if (!popup || mmsi == null || !layer.options.animate) return
+    const at = layer.displayedLatLng(mmsi)
+    if (!at) return
+    const cur = popup.getLatLng()
+    if (cur && Math.abs(cur.lat - at.lat) < 1e-7 && Math.abs(cur.lng - at.lng) < 1e-7) return
+    popup.setLatLng(at)
+    popup.fire('moved') // keeps the leader line of a dragged popup on the ship
+  }
 
   // Live copy of the selected ship (positions keep updating while its popup is open).
   const liveSelected = selectedShip ? ships.find((s) => s.mmsi === selectedShip.mmsi) || selectedShip : null
@@ -482,7 +497,9 @@ function ShipLayer() {
 
   useEffect(() => {
     if (!popupRef.current || liveSelected?.latitude == null) return
-    popupRef.current.setLatLng([liveSelected.latitude, liveSelected.longitude])
+    // With smooth movement on, the popup follows the drawn arrow (followSelected), not the raw report.
+    const drawn = layerRef.current?.options.animate ? layerRef.current.displayedLatLng(liveSelected.mmsi) : null
+    popupRef.current.setLatLng(drawn ?? [liveSelected.latitude, liveSelected.longitude])
     popupRef.current.update()
     popupRef.current.fire('moved') // keeps the leader line of a dragged popup on the ship
   }, [liveSelected])

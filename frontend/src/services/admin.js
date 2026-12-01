@@ -10,6 +10,12 @@ export const adminApi = {
   save: (key, value) => apiFetch(`/api/admin/settings/${key}`, { method: 'PUT', body: value }),
   /** Back to the server's .env values -> { value, meta } */
   reset: (key) => apiFetch(`/api/admin/settings/${key}`, { method: 'DELETE' }),
+  /** { total_bytes, limit_mb, guard_percent, tables: [{ table, bytes }], track_days: [{ day, bytes }], counts } */
+  storage: (signal) => apiFetch('/api/admin/storage', { signal }),
+  /** Deletes one kind of data older than keep_days now -> { deleted, unit, before_bytes, after_bytes } */
+  cleanup: (target, keep_days) => apiFetch('/api/admin/storage/cleanup', { method: 'POST', body: { target, keep_days } }),
+  /** Runs the retention rules and size guard now -> { before_bytes, after_bytes } */
+  runMaintenance: () => apiFetch('/api/admin/storage/maintenance', { method: 'POST' }),
   /** Simulated ships of the last 7 days, with status, progress and live position. */
   simulations: (signal) => apiFetch('/api/admin/simulations', { signal }),
   /** { name?, ship_type, from: [lat, lon], to, speed_kn, interval_s, scenario, scenario_minutes } */

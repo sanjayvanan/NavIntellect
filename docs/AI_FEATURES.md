@@ -27,6 +27,7 @@ window bolted onto the side. Every idea below uses something the app already has
 | Knowledge base (RAG): hybrid pgvector + full-text search over maritime notes | **Built**: `backend/src/ai/knowledge.ts`, `backend/knowledge/*.md`, tool `search_knowledge` |
 | AI watch: anomaly detection without zones (dark ships, impossible jumps, loitering and meetings at sea), Gemini explanations, watch officer brief, copilot tool `get_watch_events` | **Built**: `backend/src/watch/`, `frontend/src/components/WatchPanel.jsx`; see [AI_WATCH.md](AI_WATCH.md) |
 | Admin dashboard (`/admin`): AI requests and limits today, per user and per day, cost, per-feature latency and errors; AI watch counts and verdicts; feed and database health; AI and watch settings editable in the app | **Built**: `backend/src/api/routes/admin.ts`, `backend/src/settings/appSettings.ts`, `frontend/src/admin/` |
+| Storage (Admin dashboard): database size against the plan limit, size of each kind of data, retention editable in the app, delete-now buttons; zone alerts and the audit log now expire too | **Built**: `backend/src/api/routes/admin.ts`, `backend/src/db/maintenance.ts`, `frontend/src/admin/StorageSection.jsx` |
 | Ship simulator (Admin dashboard): artificial ships from A to B through the real pipeline, with scenarios that should trip each AI watch rule | **Built**: `backend/src/sim/`, `frontend/src/admin/SimulatorSection.jsx` |
 | Draw zones by talking, voice, scheduled watch digest, stuck detection for the guide | Planned |
 

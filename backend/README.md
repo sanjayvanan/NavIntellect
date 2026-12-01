@@ -131,6 +131,7 @@ The web app requires signing in, but the map's read endpoints stay open while `A
 | GET | `/api/watch/summary` | Signed in. Detector status (areas, ships tracked, warming up), open counts by type, share marked useful |
 | GET | `/api/admin/dashboard?days=14` | Admin. AI requests/limits today, per user, per day and per feature, cost; AI watch counts and verdicts; feed, database and users |
 | GET, PUT, DELETE | `/api/admin/settings`, `/api/admin/settings/:key` (`ai` \| `watch`) | Admin. Read, save (validated, audited) or reset to `.env` the AI limits/on-off and the AI watch settings. Applied within a minute without a restart |
+| GET, POST | `/api/admin/storage`, `/api/admin/storage/cleanup`, `/api/admin/storage/maintenance` | Admin. Database size and what uses it; `{target: tracks\|map\|ships\|alerts\|watch\|ai_traces\|audit, keep_days}` deletes older data now; or run the retention rules now. Retention itself is the `storage` group of `/api/admin/settings` |
 | GET, POST | `/api/admin/simulations` | Admin. List simulated ships with progress and live position; start one `{name?, ship_type, from: [lat, lon], to, speed_kn, interval_s, scenario: none\|stop\|dark\|spoof\|meet, scenario_minutes}` |
 | POST, DELETE | `/api/admin/simulations/:group/stop`, `/api/admin/simulations/:group` | Admin. Stop sending reports; or remove every trace (map, history, alerts, watch events) |
 | POST | `/api/ai/explain/watch/:id`, `/api/ai/watch/brief` | Gemini: why one watch event may matter; the watch officer's shift brief |
