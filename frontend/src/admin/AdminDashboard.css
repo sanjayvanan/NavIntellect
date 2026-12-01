@@ -448,3 +448,170 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+
+/* Simulator */
+.sim-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 12px;
+}
+
+@media (max-width: 900px) {
+  .sim-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sim-map {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sim-map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adm-page .sim-map-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-page .sim-map-bar button.active {
+  border-color: var(--adm-accent);
+  box-shadow: 0 0 0 1px var(--adm-accent);
+}
+
+.sim-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.sim-dot.start {
+  background: #16a34a;
+}
+
+.sim-dot.end {
+  background: #dc2626;
+}
+
+.sim-leaflet {
+  height: 380px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  cursor: crosshair;
+}
+
+.sim-leaflet .leaflet-interactive {
+  cursor: crosshair;
+}
+
+.sim-hint,
+.sim-sub {
+  display: block;
+  color: var(--adm-muted);
+  font-size: 12px;
+}
+
+.sim-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sim-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.adm-page input[type='text'],
+.adm-field select {
+  padding: 7px 9px;
+  border: 1px solid var(--adm-border);
+  border-radius: 7px;
+  background: var(--adm-bg);
+  color: var(--adm-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sim-scenarios {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.sim-scenarios legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.sim-scenarios label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--adm-border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sim-scenarios label.active {
+  border-color: var(--adm-accent);
+  background: color-mix(in srgb, var(--adm-accent) 7%, transparent);
+}
+
+.sim-scenarios input {
+  margin-top: 2px;
+}
+
+.sim-scenarios small {
+  display: block;
+  color: var(--adm-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.sim-table-wrap {
+  overflow-x: auto;
+}
+
+.sim-progress {
+  width: 110px;
+}
+
+.sim-status {
+  font-weight: 600;
+}
+
+.sim-status.dark,
+.sim-status.spoofing,
+.sim-status.stopped {
+  color: var(--adm-warn);
+}
+
+.sim-status.arrived {
+  color: var(--adm-good);
+}
+
+.adm-page .sim-actions {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.adm-page .sim-actions button {
+  padding: 4px 9px;
+  font-size: 12px;
+}

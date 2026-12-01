@@ -128,6 +128,8 @@ interface Ship {
   maxJumpKnots: number;
   slow: Slow | null;
   dark: { since: number; refreshed: number } | null;
+  /** Most other ships heard near it so far during its current silence (neighbours sail away). */
+  heardNear: number;
   jumpOpen: { refreshed: number } | null;
   loiter: { refreshed: number } | null;
 }
@@ -247,7 +249,7 @@ export class WatchEngine {
         if (this.ships.size >= st.maxShips) continue;
         s = {
           mmsi: p.mmsi, lat: p.lat, lon: p.lon, t, sog: p.sog, nav: p.navStatus, cell: '', inArea,
-          recent: [t], jumps: [], maxJumpKnots: 0, slow: null, dark: null, jumpOpen: null, loiter: null,
+          recent: [t], jumps: [], maxJumpKnots: 0, slow: null, dark: null, heardNear: 0, jumpOpen: null, loiter: null,
         };
         this.ships.set(p.mmsi, s);
         this.place(s);
@@ -300,6 +302,7 @@ export class WatchEngine {
         }
       }
 
+      s.heardNear = 0;
       s.recent = s.recent.filter((r) => r >= t - HOUR);
       if (s.recent.length < 60) s.recent.push(t);
       s.lat = p.lat;
@@ -375,6 +378,12 @@ export class WatchEngine {
         s.jumps = [];
         s.maxJumpKnots = 0;
       }
+      // During a silence, keep the most ships heard near it after it went quiet: by the time the
+      // silence is long enough to flag, ships that were sailing beside it may have moved on.
+      if (silent >= 10 * MIN && !s.dark && s.inArea && (s.sog ?? 0) >= st.slowKnots) {
+        const near = this.near(s.lat, s.lon, DARK_NEIGHBOUR_M, s.mmsi).filter((o) => o.t > s.t + 10 * MIN).length;
+        s.heardNear = Math.max(s.heardNear, near);
+      }
       if (silent < st.darkMinutes * MIN || !s.inArea || !ready) continue;
       if (s.dark) {
         if (now - s.dark.refreshed >= REFRESH_MS) {
@@ -386,7 +395,7 @@ export class WatchEngine {
       const moving = (s.sog ?? 0) >= st.slowKnots;
       const regular = s.recent.length >= REGULAR_REPORTS && s.t - s.recent[0]! >= 30 * MIN;
       if (!moving || !regular) continue;
-      const heardNear = this.near(s.lat, s.lon, DARK_NEIGHBOUR_M, s.mmsi).filter((o) => o.t > s.t + 10 * MIN).length;
+      const heardNear = Math.max(s.heardNear, this.near(s.lat, s.lon, DARK_NEIGHBOUR_M, s.mmsi).filter((o) => o.t > s.t + 10 * MIN).length);
       if (heardNear < DARK_NEIGHBOURS || !this.feedUp(s.t + 10 * MIN, now)) continue;
       out.raise.push({
         type: 'dark_gap', mmsi: s.mmsi, other: null, lat: s.lat, lon: s.lon, startedAt: new Date(s.t),

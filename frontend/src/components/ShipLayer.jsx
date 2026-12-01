@@ -278,6 +278,14 @@ function ShipLayer() {
   useEffect(() => {
     window.handleShipSelect = (ship) => selectRef.current(ship)
     window.handleShipFocus = (mmsi, lat, lon) => focusRef.current(mmsi, lat, lon)
+    // "Show on map" from the admin simulator: open that ship once the map is up.
+    try {
+      const pending = JSON.parse(sessionStorage.getItem('css.focusShip') || 'null')
+      sessionStorage.removeItem('css.focusShip')
+      if (pending?.mmsi) focusRef.current(pending.mmsi, pending.lat, pending.lon)
+    } catch {
+      // storage unavailable or bad value: nothing to open
+    }
     return () => {
       delete window.handleShipSelect
       delete window.handleShipFocus

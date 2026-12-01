@@ -8,6 +8,7 @@ import { logger } from '../shared/logger.js';
 import { createRedis, INGEST_STATS_KEY } from '../shared/redis.js';
 import { getSettings } from '../settings/appSettings.js';
 import { createWatch, watchStatusKey } from '../watch/index.js';
+import { startSimulator } from '../sim/simulator.js';
 
 if (!config.AISSTREAM_API_KEY) {
   const msg = 'AISSTREAM_API_KEY is not set. Get a free key at https://aisstream.io and put it in backend/.env';
@@ -15,10 +16,9 @@ if (!config.AISSTREAM_API_KEY) {
     logger.fatal(msg);
     process.exit(1);
   }
-  // In development, stay idle so `npm run dev` keeps the API running; edit .env and restart to ingest.
-  logger.error(`${msg} (ingestor idle)`);
-  setInterval(() => {}, 1 << 30);
-  await new Promise(() => {});
+  // In development, run without live AIS: simulated ships (Admin dashboard), alerts, the AI watch
+  // and maintenance still work. Edit .env and restart to ingest the live feed.
+  logger.error(`${msg} (running without live AIS: simulated ships only)`);
 }
 
 const redis = createRedis('ingestor');
@@ -40,7 +40,7 @@ const { batcher, sweepGaps } = createPipeline({
   watch,
 });
 
-const stream = new AisStreamClient({
+const stream = config.AISSTREAM_API_KEY ? new AisStreamClient({
   apiKey: config.AISSTREAM_API_KEY,
   boundingBoxes: config.AIS_BBOXES,
   messageTypes: SUBSCRIBED_MESSAGE_TYPES,
@@ -48,10 +48,12 @@ const stream = new AisStreamClient({
     const out = normalize(msg, receivedAt);
     if (out.length) batcher.push(...out);
   },
-});
+}) : null;
 
 batcher.start();
-stream.start();
+stream?.start();
+// Simulated ships an admin started (Admin dashboard → Simulator), through the same pipeline.
+const stopSimulator = startSimulator((...msgs) => batcher.push(...msgs));
 // Replaces TimescaleDB background jobs: daily partitions, retention, 1-minute track rollup.
 const stopMaintenance = startMaintenance({
   rawRetentionHours: config.RAW_RETENTION_HOURS,
@@ -80,10 +82,11 @@ const statsTimer = setInterval(() => {
   const rate = (s.received - lastReceived) / STATS_EVERY_S;
   lastReceived = s.received;
   const stats = {
-    connected: stream.connected,
+    connected: stream?.connected ?? false,
+    live_feed: Boolean(stream),
     msgPerSec: Math.round(rate * 10) / 10,
-    rawMessages: stream.messages,
-    lastMessageAt: stream.lastMessage || null,
+    rawMessages: stream?.messages ?? 0,
+    lastMessageAt: stream?.lastMessage || null,
     ...s,
     updatedAt: Date.now(),
   };
@@ -101,7 +104,8 @@ async function shutdown(signal: string) {
   clearInterval(statsTimer);
   stopMaintenance();
   stopHeartbeat();
-  stream.stop();
+  stopSimulator();
+  stream?.stop();
   await batcher.stop().catch((err) => logger.error({ err }, 'final flush failed'));
   await watch.flush();
   await Promise.allSettled([pool.end(), redis.quit()]);

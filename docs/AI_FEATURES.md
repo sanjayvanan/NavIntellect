@@ -25,13 +25,16 @@ window bolted onto the side. Every idea below uses something the app already has
 | Observability: every AI request traced (`/api/ai/metrics`, `/api/ai/traces`) | **Built**: `backend/src/ai/trace.ts`, table `ai_requests` |
 | Streaming answers (Server-Sent Events) | **Built**: `POST /api/ai/copilot/stream`, `frontend/src/services/api.js` (`apiStream`) |
 | Knowledge base (RAG): hybrid pgvector + full-text search over maritime notes | **Built**: `backend/src/ai/knowledge.ts`, `backend/knowledge/*.md`, tool `search_knowledge` |
-| Draw zones by talking, voice, anomaly detection ("AI watch"), stuck detection for the guide | Planned |
+| AI watch: anomaly detection without zones (dark ships, impossible jumps, loitering and meetings at sea), Gemini explanations, watch officer brief, copilot tool `get_watch_events` | **Built**: `backend/src/watch/`, `frontend/src/components/WatchPanel.jsx`; see [AI_WATCH.md](AI_WATCH.md) |
+| Admin dashboard (`/admin`): AI requests and limits today, per user and per day, cost, per-feature latency and errors; AI watch counts and verdicts; feed and database health; AI and watch settings editable in the app | **Built**: `backend/src/api/routes/admin.ts`, `backend/src/settings/appSettings.ts`, `frontend/src/admin/` |
+| Ship simulator (Admin dashboard): artificial ships from A to B through the real pipeline, with scenarios that should trip each AI watch rule | **Built**: `backend/src/sim/`, `frontend/src/admin/SimulatorSection.jsx` |
+| Draw zones by talking, voice, scheduled watch digest, stuck detection for the guide | Planned |
 
 ### Switching the copilot on
 
 1. Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
 2. Put it in `backend/.env` as `GEMINI_API_KEY=...`.
-3. Check your free limits at [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit). If they are lower than the defaults, lower `AI_DAILY_LIMIT`, `AI_USER_DAILY_LIMIT` and `AI_RPM` to match.
+3. Check your free limits at [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit). If they are lower than the defaults, lower the limits in the app (Account → Admin dashboard → AI settings); `AI_DAILY_LIMIT`, `AI_USER_DAILY_LIMIT` and `AI_RPM` in `.env` are only the starting values.
 4. Restart `npm run dev`.
 
 Without a key the panel says the AI is not set up, and everything else works as before.
@@ -49,7 +52,7 @@ Without a key the panel says the AI is not set up, and everything else works as 
 | Conversation state | `frontend/src/store/copilotSlice.js` |
 
 **Tools:**
-- **Data:** `search_ships`, `list_zones`, `get_ship`, `get_track_summary`, `get_alerts`.
+- **Data:** `search_ships`, `list_zones`, `get_ship`, `get_track_summary`, `get_alerts`, `get_watch_events`, `search_knowledge`.
 - **Map actions** (done by the browser): `show_ship`, `show_track`, `show_zone`, `fly_to`, `filter_ship_list`.
 
 **Tests:** these use a scripted fake model (and a bag-of-words fake embedder), so they never call Gemini.

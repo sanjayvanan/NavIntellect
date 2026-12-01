@@ -5,6 +5,7 @@ import { adminApi } from '../services/admin'
 import { navigate } from '../hooks/usePath'
 import { WATCH_TYPES } from '../utils/watchText'
 import BarChart from './BarChart'
+import SimulatorSection from './SimulatorSection'
 import './AdminDashboard.css'
 
 const FEATURE_LABEL = {
@@ -442,7 +443,7 @@ function AdminDashboard() {
       <header className="adm-header">
         <div>
           <h1>Admin dashboard</h1>
-          <p>AI usage and limits, the AI watch, and system health.</p>
+          <p>AI usage and limits, the AI watch, the ship simulator and system health.</p>
         </div>
         <div className="adm-header-actions">
           <label>
@@ -472,6 +473,7 @@ function AdminDashboard() {
         <main className="adm-main">
           <AiSection d={data} settings={settings} onSaved={onSaved} />
           <WatchSection d={data} settings={settings} onSaved={onSaved} />
+          <SimulatorSection watchSettings={settings.watch.value} ingestRunning={Boolean(data.system.ingest)} />
           <SystemSection d={data} />
         </main>
       )}
