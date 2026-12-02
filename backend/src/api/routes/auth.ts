@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import { audit } from '../../db/audit.js';
@@ -7,6 +7,7 @@ import { requireRole } from '../auth/guard.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { issueRefreshToken, revokeRefreshToken, rotateRefreshToken, signAccessToken, type Role } from '../auth/tokens.js';
 import { HttpError, parse } from '../errors.js';
+import type { HitCounter } from '../rateLimit.js';
 
 const loginBody = z.object({ email: z.email(), password: z.string().min(1).max(256) });
 const registerBody = z.object({
@@ -19,11 +20,17 @@ const refreshBody = z.object({ refresh_token: z.string().min(10) });
 // Computed once so unknown-user logins take as long as wrong-password logins.
 const dummyHash = hashPassword('timing-equaliser-not-a-real-password');
 
-export async function authRoutes(app: FastifyInstance) {
-  const strict = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+export async function authRoutes(app: FastifyInstance, opts: { hits: HitCounter }) {
+  // Always per address, signed in or not: these are the endpoints someone would brute-force.
+  const perAddress = (max: number) => ({
+    config: { rateLimit: { max, timeWindow: '1 minute', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` } },
+  });
+  const LOGIN_TRIES = 10; // a minute, for one account from one address
 
-  app.post('/api/auth/login', strict, async (req) => {
+  app.post('/api/auth/login', perAddress(60), async (req) => {
     const { email, password } = parse(loginBody, req.body);
+    const tries = await opts.hits.hit(`login:${req.ip}:${email.toLowerCase()}`, 60_000);
+    if (tries.current > LOGIN_TRIES) throw new HttpError(429, 'Too many sign-in attempts. Try again in a minute.');
     const { rows } = await pool.query<{ id: string; email: string; role: Role; password_hash: string; disabled: boolean; name: string | null }>(
       `SELECT id, email::text, role, password_hash, disabled, display_name AS name FROM users WHERE email = $1`,
       [email],
@@ -38,7 +45,7 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   // Self-service sign-up. Always creates a viewer: roles are only ever raised by an admin.
-  app.post('/api/auth/register', strict, async (req, reply) => {
+  app.post('/api/auth/register', perAddress(10), async (req, reply) => {
     if (!config.ALLOW_REGISTRATION) throw new HttpError(403, 'Registration is disabled');
     const { email, password, name } = parse(registerBody, req.body);
     const { rows } = await pool.query<{ id: string; email: string; role: Role }>(
@@ -55,7 +62,7 @@ export async function authRoutes(app: FastifyInstance) {
     return reply.status(201).send({ access_token: access, refresh_token: refresh.token, token_type: 'Bearer', user: { ...user, name: name ?? null } });
   });
 
-  app.post('/api/auth/refresh', strict, async (req) => {
+  app.post('/api/auth/refresh', perAddress(120), async (req) => {
     const { refresh_token } = parse(refreshBody, req.body);
     const { user, refreshToken } = await rotateRefreshToken(refresh_token);
     return { access_token: await signAccessToken(user), refresh_token: refreshToken, token_type: 'Bearer', user };

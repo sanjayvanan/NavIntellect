@@ -179,102 +179,108 @@ function AuthScreen({ mode: initialMode = 'signin', onModeChange, onBack }) {
           </ul>
         </section>
 
-        <section className="auth-card" aria-label={isRegister ? 'Create account' : 'Sign in'}>
-          <span className="auth-corner c1" aria-hidden="true" />
-          <span className="auth-corner c2" aria-hidden="true" />
-          <span className="auth-corner c3" aria-hidden="true" />
-          <span className="auth-corner c4" aria-hidden="true" />
-          <div className="auth-brand">
-            <img src={emblem} alt="" />
-            <span>
-              <b>Coastal Surveillance</b>
-              <small>System · Nav-Intellect</small>
-            </span>
-          </div>
-
-          <div className="auth-tabs" role="tablist" data-mode={mode}>
-            <span className="auth-tab-indicator" aria-hidden="true" />
-            <button type="button" role="tab" aria-selected={!isRegister} onClick={() => switchMode('signin')}>
-              Sign in
-            </button>
-            <button type="button" role="tab" aria-selected={isRegister} onClick={() => switchMode('register')}>
-              Create account
-            </button>
-          </div>
-
-          <form key={mode} className="auth-form" onSubmit={submit} noValidate={false}>
-            {isRegister && (
-              <Field id="name" label="Full name (optional)" value={name} onChange={setName} autoComplete="name" icon={UserIcon} inputRef={firstInput} />
-            )}
-            <Field
-              id="email"
-              label="Email address"
-              type="email"
-              value={email}
-              onChange={setEmail}
-              autoComplete="email"
-              icon={MailIcon}
-              inputRef={isRegister ? undefined : firstInput}
-            />
-            <Field
-              id="password"
-              label="Password"
-              type={showPw ? 'text' : 'password'}
-              value={password}
-              onChange={setPassword}
-              autoComplete={isRegister ? 'new-password' : 'current-password'}
-              icon={LockIcon}
-            >
-              <button
-                type="button"
-                className="auth-eye"
-                onClick={() => setShowPw((v) => !v)}
-                aria-label={showPw ? 'Hide password' : 'Show password'}
-              >
-                <EyeIcon open={showPw} />
-              </button>
-            </Field>
-
-            {isRegister && (
-              <>
-                <div className={`auth-strength s${score}`} aria-live="polite">
-                  <div className="bars">
-                    {[1, 2, 3, 4].map((i) => (
-                      <span key={i} className={score >= i ? 'on' : ''} />
-                    ))}
-                  </div>
-                  <small>{password ? STRENGTH[score] : 'At least 10 characters'}</small>
-                </div>
-                <Field
-                  id="confirm"
-                  label="Confirm password"
-                  type={showPw ? 'text' : 'password'}
-                  value={confirm}
-                  onChange={setConfirm}
-                  autoComplete="new-password"
-                  icon={LockIcon}
-                />
-              </>
-            )}
-
-            {shownError && (
-              <p key={shake} className="auth-error" role="alert">
-                {shownError}
-              </p>
-            )}
-
-            <button type="submit" className="auth-submit" disabled={busy}>
-              {busy ? <span className="auth-spinner" aria-label="Please wait" /> : isRegister ? 'Create account' : 'Sign in'}
-            </button>
-          </form>
-
-          <p className="auth-switch">
-            {isRegister ? 'Already have an account?' : 'New to NavIntellect?'}{' '}
-            <button type="button" onClick={() => switchMode(isRegister ? 'signin' : 'register')}>
-              {isRegister ? 'Sign in' : 'Create an account'}
-            </button>
+        <div className="auth-column">
+          <p className="auth-note" role="note">
+            Kindly wait about 30 seconds for the server to wake up. Sorry for the inconvenience 🙂.
           </p>
-        </section>
+
+          <section className="auth-card" aria-label={isRegister ? 'Create account' : 'Sign in'}>
+            <span className="auth-corner c1" aria-hidden="true" />
+            <span className="auth-corner c2" aria-hidden="true" />
+            <span className="auth-corner c3" aria-hidden="true" />
+            <span className="auth-corner c4" aria-hidden="true" />
+            <div className="auth-brand">
+              <img src={emblem} alt="" />
+              <span>
+                <b>Coastal Surveillance</b>
+                <small>System · Nav-Intellect</small>
+              </span>
+            </div>
+
+            <div className="auth-tabs" role="tablist" data-mode={mode}>
+              <span className="auth-tab-indicator" aria-hidden="true" />
+              <button type="button" role="tab" aria-selected={!isRegister} onClick={() => switchMode('signin')}>
+                Sign in
+              </button>
+              <button type="button" role="tab" aria-selected={isRegister} onClick={() => switchMode('register')}>
+                Create account
+              </button>
+            </div>
+
+            <form key={mode} className="auth-form" onSubmit={submit} noValidate={false}>
+              {isRegister && (
+                <Field id="name" label="Full name (optional)" value={name} onChange={setName} autoComplete="name" icon={UserIcon} inputRef={firstInput} />
+              )}
+              <Field
+                id="email"
+                label="Email address"
+                type="email"
+                value={email}
+                onChange={setEmail}
+                autoComplete="email"
+                icon={MailIcon}
+                inputRef={isRegister ? undefined : firstInput}
+              />
+              <Field
+                id="password"
+                label="Password"
+                type={showPw ? 'text' : 'password'}
+                value={password}
+                onChange={setPassword}
+                autoComplete={isRegister ? 'new-password' : 'current-password'}
+                icon={LockIcon}
+              >
+                <button
+                  type="button"
+                  className="auth-eye"
+                  onClick={() => setShowPw((v) => !v)}
+                  aria-label={showPw ? 'Hide password' : 'Show password'}
+                >
+                  <EyeIcon open={showPw} />
+                </button>
+              </Field>
+
+              {isRegister && (
+                <>
+                  <div className={`auth-strength s${score}`} aria-live="polite">
+                    <div className="bars">
+                      {[1, 2, 3, 4].map((i) => (
+                        <span key={i} className={score >= i ? 'on' : ''} />
+                      ))}
+                    </div>
+                    <small>{password ? STRENGTH[score] : 'At least 10 characters'}</small>
+                  </div>
+                  <Field
+                    id="confirm"
+                    label="Confirm password"
+                    type={showPw ? 'text' : 'password'}
+                    value={confirm}
+                    onChange={setConfirm}
+                    autoComplete="new-password"
+                    icon={LockIcon}
+                  />
+                </>
+              )}
+
+              {shownError && (
+                <p key={shake} className="auth-error" role="alert">
+                  {shownError}
+                </p>
+              )}
+
+              <button type="submit" className="auth-submit" disabled={busy}>
+                {busy ? <span className="auth-spinner" aria-label="Please wait" /> : isRegister ? 'Create account' : 'Sign in'}
+              </button>
+            </form>
+
+            <p className="auth-switch">
+              {isRegister ? 'Already have an account?' : 'New to NavIntellect?'}{' '}
+              <button type="button" onClick={() => switchMode(isRegister ? 'signin' : 'register')}>
+                {isRegister ? 'Sign in' : 'Create an account'}
+              </button>
+            </p>
+          </section>
+        </div>
       </div>
     </div>
   )

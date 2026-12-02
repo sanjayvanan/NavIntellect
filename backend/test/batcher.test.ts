@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Batcher } from '../src/ingest/batcher.js';
 import type { AisMsg } from '../src/ingest/types.js';
 
@@ -30,6 +30,28 @@ describe('Batcher', () => {
     expect(b.size).toBe(2);
     await b.flush();
     expect(seen).toEqual([[1, 2]]);
+  });
+
+  it('pauses automatic retries while the database is failing, then recovers', async () => {
+    vi.useFakeTimers();
+    try {
+      let fail = true;
+      let calls = 0;
+      const b = new Batcher({
+        flushIntervalMs: 1000, maxRows: 2, maxBuffer: 100,
+        onFlush: async () => { calls++; if (fail) throw new Error('db down'); },
+      });
+      b.start();
+      b.push(msg(1), msg(2), msg(3), msg(4));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(calls).toBeLessThanOrEqual(5); // 0, 1, 3, 7 s
+      fail = false;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(b.size).toBe(0);
+      await b.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('drops oldest messages beyond maxBuffer', () => {

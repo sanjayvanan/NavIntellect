@@ -1,6 +1,6 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { logger } from '../shared/logger.js';
+import { logger, redactUrl } from '../shared/logger.js';
 
 export class HttpError extends Error {
   constructor(public statusCode: number, message: string, public details?: unknown) {
@@ -31,7 +31,7 @@ export function errorHandler(err: FastifyError | HttpError | Error, req: Fastify
     return reply.status(400).send({ error: 'Invalid input', detail: err.message });
   }
   if (pgCode === '23505') return reply.status(409).send({ error: 'Already exists' });
-  logger.error({ err, url: req.url }, 'unhandled error');
+  logger.error({ err, url: redactUrl(req.url) }, 'unhandled error');
   return reply.status(500).send({ error: 'Internal server error' });
 }
 

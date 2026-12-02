@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types -- internal component; the project does not use PropTypes */
 function ThemeToggle({ theme, onThemeChange }) {
   return (
     <button 

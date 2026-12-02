@@ -1,4 +1,4 @@
-export const errorMiddleware = (store) => (next) => (action) => {
+export const errorMiddleware = () => (next) => (action) => {
   try {
     // Log actions that contain error
     if (action.error) {

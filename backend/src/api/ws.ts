@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import type { LegacyShip } from '../ingest/types.js';
 import { logger } from '../shared/logger.js';
 import { CHANNELS } from '../shared/redis.js';
+import { accountStatus, inactiveUsers } from './auth/accountStatus.js';
 import { verifyAccessToken } from './auth/tokens.js';
 
 type BBox = [number, number, number, number]; // minLon, minLat, maxLon, maxLat
@@ -18,9 +19,12 @@ interface Client {
   bbox: BBox | null;
   alerts: boolean;
   alive: boolean;
+  /** False until allowed to receive data (only when reads need signing in). */
+  ready: boolean;
 }
 
 const clientMsg = z.object({
+  auth: z.object({ token: z.string().max(4096) }).optional(),
   subscribe: z
     .object({
       bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable().optional(),
@@ -37,6 +41,9 @@ export const canReceive = (alert: Pick<AlertRow, 'zone_owner_id'>, userId: strin
   !alert.zone_owner_id || alert.zone_owner_id === userId;
 
 const PUSH_INTERVAL_MS = 1000;
+const ACCOUNT_CHECK_MS = 60_000;
+const AUTH_TIMEOUT_MS = 10_000;
+const PING = JSON.stringify({ type: 'ping' });
 const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
 
 /** minLon > maxLon means the box crosses the antimeridian (same rule as bboxSql). */
@@ -46,8 +53,11 @@ const inBox = (s: LegacyShip, b: BBox) =>
 
 /**
  * WebSocket at /ws. Protocol:
+ *   client -> {"auth": {"token": "<access token>"}}   (first message when signed in; kept out of the
+ *             URL, which ends up in logs. `/ws?token=` still works for older clients.)
  *   client -> {"subscribe": {"bbox": [minLon,minLat,maxLon,maxLat] | null, "alerts": true}}
  *   server -> {"type":"vessels","data":[LegacyShip...]}   (coalesced, at most once per second)
+ *   server -> {"type":"ping"}   (every 30 s, so a browser can tell a dead connection from a quiet sea)
  *   server -> {"type":"alert","data":AlertRow}   (personal-zone alerts only to the zone's owner)
  * Updates arrive from the ingestor via Redis pub/sub, so any number of API instances can serve clients.
  */
@@ -63,7 +73,7 @@ export async function wsRoutes(app: FastifyInstance, opts: { subscriber: Redis }
       } else if (channel === CHANNELS.alerts) {
         for (const a of JSON.parse(payload) as AlertRow[]) {
           const msg = JSON.stringify({ type: 'alert', data: a });
-          for (const c of clients) if (c.alerts && canReceive(a, c.userId)) send(c, msg);
+          for (const c of clients) if (c.ready && c.alerts && canReceive(a, c.userId)) send(c, msg);
         }
       }
     } catch (err) {
@@ -80,6 +90,7 @@ export async function wsRoutes(app: FastifyInstance, opts: { subscriber: Redis }
     pending.clear();
     const allMsg = JSON.stringify({ type: 'vessels', data: all });
     for (const c of clients) {
+      if (!c.ready) continue;
       if (!c.bbox) send(c, allMsg);
       else {
         const box = c.bbox;
@@ -97,34 +108,50 @@ export async function wsRoutes(app: FastifyInstance, opts: { subscriber: Redis }
       }
       c.alive = false;
       c.socket.ping();
+      send(c, PING);
     }
   }, 30_000);
+
+  // A disabled or deleted account loses its open connections too.
+  const accountCheck = setInterval(() => {
+    const ids = [...new Set([...clients].flatMap((c) => c.userId ?? []))];
+    inactiveUsers(ids)
+      .then((gone) => {
+        for (const c of clients) if (c.userId && gone.has(c.userId)) c.socket.close(4401, 'account disabled');
+      })
+      .catch((err) => logger.warn({ err: (err as Error).message }, 'could not check the accounts of open connections'));
+  }, ACCOUNT_CHECK_MS);
 
   app.addHook('onClose', async () => {
     clearInterval(flushTimer);
     clearInterval(heartbeat);
+    clearInterval(accountCheck);
     for (const c of clients) c.socket.close(1001, 'server shutting down');
   });
 
-  app.get('/ws', { websocket: true }, async (socket, req) => {
-    const token = (req.query as { token?: string }).token;
-    let userId: string | null = null;
-    if (token) {
+  app.get('/ws', { websocket: true }, (socket, req) => {
+    const client: Client = { socket, userId: null, bbox: null, alerts: true, alive: true, ready: false };
+    clients.add(client);
+    // Handlers are attached before anything is awaited, so no early message or close is missed.
+    const authTimer = setTimeout(() => {
+      if (!client.ready) socket.close(4401, 'authentication required');
+    }, AUTH_TIMEOUT_MS);
+    socket.on('pong', () => (client.alive = true));
+    socket.on('close', () => {
+      clearTimeout(authTimer);
+      clients.delete(client);
+    });
+    const signIn = async (token: string) => {
       try {
-        userId = (await verifyAccessToken(token)).id;
+        const user = await verifyAccessToken(token);
+        const status = await accountStatus(user.id);
+        if (status && !status.active) throw new Error('account disabled');
+        client.userId = user.id;
+        client.ready = true;
       } catch {
         socket.close(4401, 'invalid token');
-        return;
       }
-    } else if (config.AUTH_REQUIRED_FOR_READS) {
-      socket.close(4401, 'authentication required');
-      return;
-    }
-
-    const client: Client = { socket, userId, bbox: null, alerts: true, alive: true };
-    clients.add(client);
-    socket.on('pong', () => (client.alive = true));
-    socket.on('close', () => clients.delete(client));
+    };
     socket.on('message', (raw) => {
       let parsed: unknown;
       try {
@@ -134,12 +161,16 @@ export async function wsRoutes(app: FastifyInstance, opts: { subscriber: Redis }
       }
       const r = clientMsg.safeParse(parsed);
       if (!r.success) return send(client, JSON.stringify({ type: 'error', error: 'invalid message' }));
+      if (r.data.auth) void signIn(r.data.auth.token);
       if (r.data.subscribe) {
         if (r.data.subscribe.bbox !== undefined) client.bbox = r.data.subscribe.bbox;
         if (r.data.subscribe.alerts !== undefined) client.alerts = r.data.subscribe.alerts;
         send(client, JSON.stringify({ type: 'subscribed', bbox: client.bbox, alerts: client.alerts }));
       }
     });
+    const { token } = req.query as { token?: string };
+    if (token) void signIn(token);
+    else client.ready = !config.AUTH_REQUIRED_FOR_READS;
     send(client, JSON.stringify({ type: 'hello', push_interval_ms: PUSH_INTERVAL_MS }));
   });
 }

@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types -- internal component; the project does not use PropTypes */
 import { MapContainer, LayerGroup } from 'react-leaflet'
 import { useSelector } from 'react-redux'
 import ShipLayer from './ShipLayer'

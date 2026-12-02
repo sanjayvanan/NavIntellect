@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { config } from '../../config.js';
 import { HttpError } from '../errors.js';
+import { accountStatus } from './accountStatus.js';
 import { verifyAccessToken, type AuthUser, type Role } from './tokens.js';
 
 declare module 'fastify' {
@@ -20,7 +21,13 @@ export function bearerToken(req: FastifyRequest): string | null {
 /** Populates req.user if a valid bearer token is present (never throws for a missing token). */
 export async function attachUser(req: FastifyRequest): Promise<void> {
   const token = bearerToken(req);
-  req.user = token ? await verifyAccessToken(token) : null;
+  req.user = null;
+  if (!token) return;
+  const user = await verifyAccessToken(token);
+  // The role is the account's current one, not the one it had when the token was issued.
+  const status = await accountStatus(user.id);
+  if (status && !status.active) throw new HttpError(401, 'Invalid or expired token');
+  req.user = status ? { ...user, role: status.role } : user;
 }
 
 /** For read endpoints: open unless AUTH_REQUIRED_FOR_READS=true. */

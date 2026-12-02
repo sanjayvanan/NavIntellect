@@ -1,3 +1,4 @@
+import './styles'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { Provider } from 'react-redux'
@@ -20,6 +21,16 @@ setSessionExpiredHandler(endSession)
 // Signed out in another tab: follow it here too.
 window.addEventListener('storage', (e) => {
   if (e.key === 'css.session' && !e.newValue) endSession()
+})
+
+// After a new version is deployed, a tab still open on the old one asks for files that are gone:
+// reload once to get the new version (not in a loop, if the file really cannot be loaded).
+window.addEventListener('vite:preloadError', (e) => {
+  const last = Number(sessionStorage.getItem('css.reloadedAt') || 0)
+  if (Date.now() - last < 60_000) return
+  e.preventDefault()
+  sessionStorage.setItem('css.reloadedAt', String(Date.now()))
+  window.location.reload()
 })
 
 // Outside React so StrictMode's double effects can't start two restores (and two token refreshes).

@@ -1,4 +1,4 @@
-import { API_BASE_URL } from '../store/shipSlice'
+import { API_BASE_URL } from '../config/api'
 
 /**
  * Session storage + authenticated fetch.

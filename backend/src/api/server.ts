@@ -25,14 +25,16 @@ import { vesselRoutes } from './routes/vessels.js';
 import { watchRoutes } from './routes/watch.js';
 import { adminRoutes } from './routes/admin.js';
 import { zoneRoutes } from './routes/zones.js';
+import { HitCounter, rateLimitRedis, rateLimitStore } from './rateLimit.js';
 import { ShipCache } from './shipCache.js';
 import { wsRoutes } from './ws.js';
 
 /** `aiModel` and `embedder` replace Gemini (tests); embedder null = keyword-only knowledge search. */
 export async function buildServer(deps: { redis: Redis; subscriber: Redis; aiModel?: ModelClient; embedder?: Embedder | null }) {
+  const hops = config.TRUST_PROXY;
   const app = Fastify({
     loggerInstance: logger,
-    trustProxy: true,
+    trustProxy: typeof hops === 'number' ? (_address, hop) => hop < hops : hops,
     bodyLimit: 2 * 1024 * 1024, // zones can carry large polygons
   });
 
@@ -40,14 +42,24 @@ export async function buildServer(deps: { redis: Redis; subscriber: Redis; aiMod
   await app.register(cors, {
     origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    maxAge: 7200, // the map sends Authorization: don't ask permission again for every pan
     allowedHeaders: ['Content-Type', 'Authorization'],
   });
   await app.register(compress, { threshold: 1024 });
-  await app.register(rateLimit, { max: 600, timeWindow: '1 minute' });
   await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
 
+  // Before the rate limiter, which counts per signed-in user (people in one office share an address).
   app.decorateRequest('user', null);
   app.addHook('onRequest', attachUser);
+  const limitRedis = rateLimitRedis(deps.redis);
+  app.addHook('onClose', async () => limitRedis.disconnect());
+  const hits = new HitCounter(limitRedis);
+  await app.register(rateLimit, {
+    max: 600,
+    timeWindow: '1 minute',
+    store: rateLimitStore(hits),
+    keyGenerator: (req) => (req.user ? `u:${req.user.id}` : `ip:${req.ip}`),
+  });
   app.setErrorHandler(errorHandler);
 
   await app.register(healthRoutes, { redis: deps.redis });
@@ -60,7 +72,7 @@ export async function buildServer(deps: { redis: Redis; subscriber: Redis; aiMod
   await app.register(alertRoutes);
   await app.register(watchRoutes, { redis: deps.redis });
   await app.register(adminRoutes, { redis: deps.redis });
-  await app.register(authRoutes);
+  await app.register(authRoutes, { hits });
   await app.register(userRoutes);
   await app.register(preferenceRoutes);
   await app.register(annotationRoutes);

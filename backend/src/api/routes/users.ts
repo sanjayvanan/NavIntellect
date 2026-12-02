@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../../db/audit.js';
 import { pool } from '../../db/pool.js';
+import { forgetAccountStatus } from '../auth/accountStatus.js';
 import { requireRole } from '../auth/guard.js';
 import { hashPassword } from '../auth/password.js';
 import { HttpError, notFound, parse, uuidParam } from '../errors.js';
@@ -37,6 +38,7 @@ export async function userRoutes(app: FastifyInstance) {
       [id, b.role ?? null, b.disabled ?? null, b.password ? await hashPassword(b.password) : null],
     );
     if (!rows[0]) throw notFound('User');
+    forgetAccountStatus(id);
     if (b.disabled || b.password) {
       await pool.query(`UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, [id]);
     }

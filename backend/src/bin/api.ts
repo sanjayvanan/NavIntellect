@@ -10,6 +10,11 @@ const redis = createRedis('api');
 const subscriber = createRedis('api-sub');
 const app = await buildServer({ redis, subscriber });
 
+const dbHost = new URL(config.DATABASE_URL).hostname;
+if (config.NODE_ENV === 'production' && !config.DATABASE_SSL_CA && !['localhost', '127.0.0.1'].includes(dbHost)) {
+  logger.warn('DATABASE_SSL_CA is not set: the database connection does not verify the server certificate. Download it from Supabase (Database → SSL).');
+}
+
 await app.listen({ port: config.PORT, host: config.HOST });
 // Supabase free plan: keep the database counted as active even when nobody uses the app.
 const stopHeartbeat = startHeartbeat('api');

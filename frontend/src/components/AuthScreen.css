@@ -241,6 +241,21 @@
 }
 
 /* ---------- form panel ---------- */
+.auth-column {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.auth-note {
+  margin: 0;
+  padding: 12px 14px;
+  background: rgba(6, 11, 19, 0.86);
+  border-left: 2px solid var(--brass2);
+  color: var(--brass2);
+  font-size: 14px;
+  line-height: 1.5;
+  animation: auth-rise 1s var(--ease) 0.35s both;
+}
 .auth-card {
   position: relative;
   padding: 34px 34px 28px;

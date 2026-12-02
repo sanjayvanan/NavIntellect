@@ -10,8 +10,8 @@ import { cellDegrees, FULL_DETAIL_ZOOM, type ShipCache } from '../shipCache.js';
 const query = z.object({
   hours: z.coerce.number().positive().max(720).default(24),
   bbox: bboxParam.optional(),
-  /** Optional cap (most recently heard ships first); omitted = everything, as before. */
-  limit: z.coerce.number().int().min(1).max(20000).optional(),
+  /** Cap, most recently heard ships first. Always applied: the whole world is ~13 MB. */
+  limit: z.coerce.number().int().min(1).max(20000).default(5000),
   /**
    * Map zoom level for level-of-detail: below FULL_DETAIL_ZOOM only one representative ship per
    * grid cell (size set by `density`) is returned, so a world view shows a few hundred well-spread
@@ -26,8 +26,8 @@ const query = z.object({
 export async function shipRoutes(app: FastifyInstance, opts: { cache?: ShipCache }) {
   app.get('/api/ships/trackList', { preHandler: readAccess }, async (req) => {
     const q = parse(query, req.query);
-    // Map requests (with zoom) are answered from memory: no DB round trip while panning.
-    if (q.zoom !== undefined && opts.cache?.ready) return opts.cache.query(q);
+    // Answered from memory: no DB round trip (or Supabase egress) per request.
+    if (opts.cache?.ready) return opts.cache.query(q);
 
     const params: unknown[] = [q.hours];
     let where = `l.ts >= now() - make_interval(secs => $1 * 3600)`;

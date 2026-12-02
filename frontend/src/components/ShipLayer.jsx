@@ -21,6 +21,9 @@ import { attachSwipeToClose } from '../utils/swipeToClose'
 import { DENSITY_LEVELS } from '../config/shipDensity'
 import { toDMS } from '../utils/coords'
 
+const REFRESH_MS = 60_000
+const LIVE_REFRESH_MS = 5 * 60_000
+
 const formatLastReport = (timestamp) => {
   if (!timestamp) return 'No report time'
   const diffSeconds = Math.floor((Date.now() - Number(timestamp)) / 1000)
@@ -353,7 +356,8 @@ function ShipLayer() {
   }, [ships, liveSelected])
 
   // Ships for the visible area at the current level of detail: on load, after every pan/zoom
-  // (debounced) and every 60s as a fallback.
+  // (debounced) and on a timer: every 5 minutes while live
+  // updates arrive, every minute when they don't, and not at all in a hidden tab.
   useEffect(() => {
     const view = () => ({
       bbox: boundsToBbox(map.getBounds()),
@@ -362,7 +366,9 @@ function ShipLayer() {
       density,
     })
     const fullDetail = () => density == null || map.getZoom() >= FULL_DETAIL_ZOOM
+    let lastFetch = 0
     const fetchData = () => {
+      lastFetch = Date.now()
       dispatch(fetchShips(view()))
         .unwrap()
         .catch((err) => {
@@ -376,11 +382,12 @@ function ShipLayer() {
           // Signed in, the server also sends alerts of the user's own zones.
           getToken: () => getSession()?.access_token ?? null,
           refreshToken: async (stale) => (await refreshSession(stale))?.access_token ?? null,
+          onReconnect: () => fetchData(),
           onAlert: (alert) => dispatch(alertReceived(alert)),
           // Zoomed out, only refresh the representative ships already shown.
           onVessels: (updates) => dispatch(upsertShips({ ships: updates, addNew: fullDetail() })),
         })
-      : { setBbox() {}, close() {} }
+      : { setBbox() {}, isHealthy: () => false, close() {} }
 
     let debounce = null
     const onMoveEnd = () => {
@@ -393,8 +400,15 @@ function ShipLayer() {
 
     fetchData()
     map.on('moveend', onMoveEnd)
-    const interval = setInterval(fetchData, 60000)
+    const refresh = () => {
+      if (document.hidden) return
+      const due = socket.isHealthy() ? LIVE_REFRESH_MS : REFRESH_MS
+      if (Date.now() - lastFetch >= due) fetchData()
+    }
+    const interval = setInterval(refresh, 15_000)
+    document.addEventListener('visibilitychange', refresh)
     return () => {
+      document.removeEventListener('visibilitychange', refresh)
       clearInterval(interval)
       clearTimeout(debounce)
       map.off('moveend', onMoveEnd)

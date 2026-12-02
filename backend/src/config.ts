@@ -45,6 +45,16 @@ const schema = z.object({
 
   PORT: z.coerce.number().int().default(3000),
   HOST: z.string().default('0.0.0.0'),
+  /**
+   * Whose X-Forwarded-For is believed (it decides the client address used by rate limits): `false`,
+   * a comma-separated list of proxy addresses/CIDRs/names (loopback, linklocal, uniquelocal), or the
+   * number of proxies in front. Never trust everyone: a client could then invent its address.
+   */
+  TRUST_PROXY: z.string().default('loopback').transform((s): string | number | false => {
+    const v = s.trim();
+    if (v === '' || v === 'false' || v === '0') return false;
+    return /^\d+$/.test(v) ? Number(v) : v;
+  }).refine((v) => v !== 'true', 'use the proxy address or the number of proxies, not "true"'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   AUTH_REQUIRED_FOR_READS: bool.default(false),
   ALLOW_REGISTRATION: bool.default(true), // self-service sign-up (always as viewer)

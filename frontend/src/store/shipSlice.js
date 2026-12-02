@@ -1,9 +1,5 @@
-import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
-
-// Empty = the app's own address: in development Vite passes /api and /ws on to the backend
-// (vite.config.js), so the app also works when opened from a phone. Set VITE_API_BASE_URL when
-// the API is served from a different address.
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+import { createSlice, createAsyncThunk, original } from '@reduxjs/toolkit'
+import { apiFetch } from '../services/api'
 
 // Applies the active type/speed/search filters to the full ship list.
 const applyFilters = (ships, filters) => {
@@ -36,9 +32,7 @@ export const fetchShips = createAsyncThunk(
       if (bbox) params.set('bbox', bbox.join(','))
       if (zoom != null) params.set('zoom', String(Math.floor(zoom)))
       if (density != null) params.set('density', String(density))
-      const response = await fetch(`${API_BASE_URL}/api/ships/trackList?${params}`, { signal })
-      if (!response.ok) throw new Error('Server Error')
-      return response.json()
+      return await apiFetch(`/api/ships/trackList?${params}`, { signal })
     } catch (error) {
       return rejectWithValue(error.message)
     }
@@ -107,23 +101,25 @@ export const shipSlice = createSlice({
     // shown, used when zoomed out so live updates don't undo the level-of-detail thinning).
     upsertShips: (state, action) => {
       const { ships, addNew } = Array.isArray(action.payload) ? { ships: action.payload, addNew: true } : action.payload
-      const index = new Map(state.data.map((ship, i) => [ship.mmsi, i]))
+      // Runs every second on up to 5000 ships, so it works on plain objects: drafting each ship
+      // (Immer) costs far more than the update itself.
+      const fresh = new Map(ships.map((ship) => [ship.mmsi, ship]))
       let changed = false
-      for (const ship of ships) {
-        const i = index.get(ship.mmsi)
-        if (i === undefined) {
-          if (!addNew) continue
-          changed = true
-          index.set(ship.mmsi, state.data.length)
-          state.data.push(ship)
-        } else {
-          // Live updates don't carry cell_count (zoomed-out cluster totals): keep the loaded one.
-          const count = state.data[i].cell_count
-          state.data[i] = count && ship.cell_count == null ? { ...ship, cell_count: count } : ship
-          changed = true
-        }
+      const data = original(state.data).map((old) => {
+        const ship = fresh.get(old.mmsi)
+        if (!ship) return old
+        fresh.delete(old.mmsi)
+        changed = true
+        // Live updates don't carry cell_count (zoomed-out cluster totals): keep the loaded one.
+        return old.cell_count && ship.cell_count == null ? { ...ship, cell_count: old.cell_count } : ship
+      })
+      if (addNew && fresh.size) {
+        changed = true
+        data.push(...fresh.values())
       }
-      if (changed) state.filteredShips = applyFilters(state.data, state.filters)
+      if (!changed) return
+      state.data = data
+      state.filteredShips = applyFilters(data, original(state).filters)
     },
     clearFilters: (state) => {
       state.filters = initialState.filters

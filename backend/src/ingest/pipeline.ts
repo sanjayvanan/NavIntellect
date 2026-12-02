@@ -37,7 +37,13 @@ export function createPipeline(opts: PipelineOptions) {
     maxBuffer: opts.maxBuffer,
     onFlush: async (batch: AisMsg[]) => {
       const res = await writeBatch(batch, sampler);
-      if (res.updated.length) await opts.redis.publish(CHANNELS.vessels, JSON.stringify(res.updated));
+      try {
+        if (res.updated.length) await opts.redis.publish(CHANNELS.vessels, JSON.stringify(res.updated));
+      } catch (err) {
+        // Already committed: a retry would find nothing new and skip the zone checks below.
+        // The API reloads its ship list when Redis comes back.
+        logger.warn({ err: (err as Error).message }, 'live update not published');
+      }
       opts.watch?.observe(batch.filter((m): m is PositionMsg => m.kind === 'position'));
       try {
         await publishAlerts(await evaluateZones(res.latest, opts.alertCooldownMinutes));

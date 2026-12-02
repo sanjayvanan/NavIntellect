@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
-import { API_BASE_URL, upsertShips } from '../store/shipSlice'
+import { upsertShips } from '../store/shipSlice'
+import { apiFetch } from '../services/api'
 import { useIsolateFromMap } from '../hooks/useIsolateFromMap'
 import { CloseIcon, SearchIcon } from './Icons'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
@@ -46,9 +47,7 @@ function SearchBox() {
       setLoading(true)
       try {
         const params = new URLSearchParams({ q, limit: '10' })
-        const res = await fetch(`${API_BASE_URL}/api/vessels?${params}`, { signal: controller.signal })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        setResults(await res.json())
+        setResults(await apiFetch(`/api/vessels?${params}`, { signal: controller.signal }))
         setActive(-1)
       } catch (error) {
         if (error.name !== 'AbortError') {
@@ -74,7 +73,7 @@ function SearchBox() {
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
+  }, [searchRef])
 
   const hasPosition = (ship) => ship.latitude != null && ship.longitude != null
 

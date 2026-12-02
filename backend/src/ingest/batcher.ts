@@ -19,6 +19,9 @@ export interface BatcherStats {
   buffered: number;
 }
 
+/** Longest pause between attempts while the database is failing. */
+const MAX_RETRY_MS = 30_000;
+
 /**
  * Buffers messages and flushes them every `flushIntervalMs` or when `maxRows` is reached.
  * Only one flush is in flight at a time; messages keep buffering while a flush runs.
@@ -28,6 +31,9 @@ export interface BatcherStats {
 export class Batcher {
   private buffer: AisMsg[] = [];
   private timer: NodeJS.Timeout | null = null;
+  private failures = 0;
+  /** After a failed flush, no automatic flush before this time (doubles per failure). */
+  private retryAt = 0;
   private inFlight: Promise<void> | null = null;
   readonly stats: BatcherStats = {
     received: 0, flushed: 0, dropped: 0, flushes: 0, failedFlushes: 0, lastFlushMs: 0, buffered: 0,
@@ -37,7 +43,7 @@ export class Batcher {
 
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => void this.flush(), this.opts.flushIntervalMs);
+    this.timer = setInterval(() => void this.autoFlush(), this.opts.flushIntervalMs);
     this.timer.unref?.();
   }
 
@@ -45,7 +51,12 @@ export class Batcher {
     this.stats.received += msgs.length;
     this.buffer.push(...msgs);
     this.enforceCap();
-    if (this.buffer.length >= this.opts.maxRows) void this.flush();
+    if (this.buffer.length >= this.opts.maxRows) void this.autoFlush();
+  }
+
+  /** Timer, full-buffer and drain flushes: these wait out the pause after a failure. */
+  private async autoFlush(): Promise<void> {
+    if (Date.now() >= this.retryAt) await this.flush();
   }
 
   /** Flushes once; if a flush is already running, waits for it instead of starting another. */
@@ -59,8 +70,11 @@ export class Batcher {
         await this.opts.onFlush(batch);
         this.stats.flushed += batch.length;
         this.stats.flushes++;
+        this.failures = 0;
+        this.retryAt = 0;
       } catch (err) {
         this.stats.failedFlushes++;
+        this.retryAt = Date.now() + Math.min(MAX_RETRY_MS, this.opts.flushIntervalMs * 2 ** this.failures++);
         this.buffer.unshift(...batch);
         this.enforceCap();
         this.opts.onError?.(err, batch);
@@ -71,7 +85,7 @@ export class Batcher {
     })();
     await this.inFlight;
     // Drain quickly if we're behind.
-    if (this.buffer.length >= this.opts.maxRows) void this.flush();
+    if (this.buffer.length >= this.opts.maxRows) void this.autoFlush();
   }
 
   async stop(): Promise<void> {

@@ -61,12 +61,17 @@ const fakeEmbedder: Embedder = {
 const ingest = async (...envelopes: unknown[]) => {
   for (const e of envelopes) pipeline.batcher.push(...normalize(e));
   await pipeline.batcher.flush();
+  // trackList is answered from the ship cache, which is updated over Redis pub/sub.
+  await new Promise((r) => setTimeout(r, 30));
 };
 const minsAgo = (m: number) => new Date(Date.now() - m * 60_000);
 
 beforeAll(async () => {
   redis = createRedis('test');
   subscriber = createRedis('test-sub');
+  // Rate-limit counters live in Redis and survive between quick test runs.
+  const limits = await redis.keys('ais_test:rl:*');
+  if (limits.length) await redis.del(...limits);
   pipeline = createPipeline({ redis, flushIntervalMs: 60_000, maxRows: 5000, maxBuffer: 50_000, alertCooldownMinutes: 0 });
   app = await buildServer({ redis, subscriber, aiModel: fakeModel, embedder: fakeEmbedder });
   await app.ready();

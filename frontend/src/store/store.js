@@ -28,8 +28,7 @@ export const store = configureStore({
         ignoredActionPaths: ['payload.timestamp'],
       }
     }).prepend(settingsSync.middleware).concat(errorMiddleware),
-  devTools: process.env.NODE_ENV !== 'production',
-  devTools: {
+  devTools: import.meta.env.DEV && {
     name: 'Ship Tracking App',
     trace: true,
     traceLimit: 25
