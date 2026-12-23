@@ -28,3 +28,6 @@ dist-ssr
 
 # Local files, not part of the project
 Claude outputs/
+
+# Internal docs, kept local only
+docs/
