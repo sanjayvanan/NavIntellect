@@ -32,6 +32,7 @@ const ALL = [
   T('ship.track', 'Show track button (in ship details)', "Draws where the ship has been"),
   T('ship.trackPeriods', 'Track period: 6h / 24h / 3d (in ship details)', 'Changes how far back the track goes'),
   T('ship.briefing', 'AI briefing button (in ship details)', 'A short AI summary of the ship and anything unusual'),
+  T('ship.view3d', 'View in 3D button (in ship details)', 'Opens a full-screen 3D view of the ship at sea with the real coast and the ships around it'),
   T('ship.fleet', 'Add to my fleet button (in ship details)', 'Adds this ship to My fleet, or removes it'),
   // My fleet panel
   T('fleet.add', 'Add a ship (My fleet)', 'Type a name, MMSI, IMO or callsign, then press Add next to the ship'),

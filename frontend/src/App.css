@@ -717,3 +717,60 @@
   .locate-btn.locating svg,
   .my-location-dot { animation: none; }
 }
+
+/* "View in 3D" in the ship details, and the note shown while the 3D view downloads */
+.detail-row.view3d-row {
+  padding: 4px 0 10px;
+}
+
+.view3d-button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  background: linear-gradient(120deg, #071b35, #087ca6 60%, #16c5d8);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.view3d-button small {
+  width: 100%;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.view3d-button:hover,
+.view3d-button:focus-visible {
+  filter: brightness(1.15);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.s3d-opening {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: grid;
+  place-items: center;
+  background: #06121e;
+  color: #cfe6ee;
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view3d-button {
+    transition: none;
+  }
+}

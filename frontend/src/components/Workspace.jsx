@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import ShadowGuide from './ShadowGuide'
+import Ship3DHost from './Ship3DHost'
 import MapComponent from './MapComponent'
 import Sidebar from './Sidebar'
 import BrandMark from './BrandMark'
@@ -21,6 +22,7 @@ function Workspace() {
     <div className={`app ${theme} ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <aside ref={setRail} className={`sidebar-rail ${theme}`} aria-hidden={collapsed} />
       <ShadowGuide />
+      <Ship3DHost />
 
       {/* Collapsed: the rail shrinks to this small floating group over the map, at the same spots. */}
       {collapsed && (

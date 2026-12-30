@@ -11,15 +11,45 @@ const bboxes = z
   .transform((s) => JSON.parse(s) as unknown)
   .pipe(z.array(z.tuple([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number()])])).min(1));
 
+/** India's west coast, the Singapore Strait and the Strait of Hormuz: 78 square degrees in all. */
+const DEFAULT_FEED_AREAS: [[number, number], [number, number]][] = [
+  [[14, 68.5], [24, 74.5]],
+  [[0.5, 102.5], [2.5, 105.5]],
+  [[24.5, 54], [27.5, 58]],
+];
+
 const schema = z.object({
   NODE_ENV: z.string().default('development'),
   LOG_LEVEL: z.string().default('info'),
 
+  /**
+   * The live AIS source (src/ingest/provider.ts). `openwaters`: Open Waters AIS, which works with no
+   * account and takes an optional token in AIS_API_KEY for higher limits. `aisstream`: a service
+   * that speaks the old aisstream.io format, at AIS_STREAM_URL with AIS_API_KEY.
+   */
+  AIS_PROVIDER: z.enum(['openwaters', 'aisstream']).default('openwaters'),
+  /** Token or key for the source. Optional for Open Waters (anonymous access). */
+  AIS_API_KEY: z.string().default(''),
+  /** Overrides the source's address (required for AIS_PROVIDER=aisstream). */
+  AIS_STREAM_URL: z.string().url().optional().or(z.literal('').transform(() => undefined)),
+  /**
+   * How this app names itself to the source. Open Waters asks for the app's name and version and
+   * a URL or email to reach whoever runs it, e.g. "my-app/1.0 (https://example.org)".
+   */
+  AIS_USER_AGENT: z.string().min(3).default('coastal-surveillance/1.0'),
+  /** aisstream.io's key. That service shut down on 31 December 2026; kept so old .env files still load. */
   AISSTREAM_API_KEY: z.string().default(''),
-  // [[lat, lon], [lat, lon]] corners; default is the whole world.
-  AIS_BBOXES: bboxes.default([
-    [[-90, -180], [90, 180]],
-  ]),
+  /**
+   * The areas followed until an admin sets them in the app (Live feed): [[lat, lon], [lat, lon]]
+   * corners. Free access to live AIS is limited by area, so the default is three busy stretches
+   * (India's west coast, the Singapore Strait, the Strait of Hormuz: 78 square degrees in all).
+   */
+  AIS_BBOXES: bboxes.default(DEFAULT_FEED_AREAS).transform((boxes) => {
+    // "The whole world" was the setting for aisstream.io; no free source allows it now, and cut
+    // to the limit it would be a patch of open ocean. Treated as "not chosen".
+    const area = boxes.reduce((n, [[a, b], [c, d]]) => n + Math.abs(a - c) * Math.abs(b - d), 0);
+    return area > 20_000 ? DEFAULT_FEED_AREAS : boxes;
+  }),
 
   // Supabase: use the *Session pooler* URI (IPv4, supports session state). Not the transaction pooler (:6543).
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (Supabase → Connect → Session pooler)'),

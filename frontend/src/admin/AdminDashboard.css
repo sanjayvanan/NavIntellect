@@ -1085,3 +1085,12 @@
     grid-template-columns: 1fr;
   }
 }
+
+.adm-area-size {
+  align-self: flex-end;
+  padding-bottom: 8px;
+  color: var(--mu);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}

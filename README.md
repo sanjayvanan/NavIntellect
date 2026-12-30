@@ -7,4 +7,4 @@ backend/    Fastify API + AIS ingestor + Postgres → cd backend  && npm install
 
 The database is Supabase (Postgres + PostGIS); Redis runs locally (`brew services start redis`).
 The backend's `npm run dev` checks both, applies migrations, then runs the API and the live AIS ingestor together.
-See [backend/README.md](backend/README.md) for setup (`.env`, aisstream API key) and the API reference.
+See [backend/README.md](backend/README.md) for setup (`.env`, the live AIS source) and the API reference.

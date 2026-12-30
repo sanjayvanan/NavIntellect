@@ -1,25 +1,14 @@
 import { config } from '../config.js';
 import { startHeartbeat, startMaintenance } from '../db/maintenance.js';
 import { pool } from '../db/pool.js';
-import { AisStreamClient } from '../ingest/aisstream.js';
-import { normalize, SUBSCRIBED_MESSAGE_TYPES } from '../ingest/normalize.js';
+import { normalize } from '../ingest/normalize.js';
+import { createLiveFeed } from '../ingest/provider.js';
 import { createPipeline } from '../ingest/pipeline.js';
 import { logger } from '../shared/logger.js';
 import { createRedis, INGEST_LOCK_KEY, INGEST_STATS_KEY } from '../shared/redis.js';
 import { getSettings } from '../settings/appSettings.js';
 import { createWatch, watchStatusKey } from '../watch/index.js';
 import { startSimulator } from '../sim/simulator.js';
-
-if (!config.AISSTREAM_API_KEY) {
-  const msg = 'AISSTREAM_API_KEY is not set. Get a free key at https://aisstream.io and put it in backend/.env';
-  if (config.NODE_ENV === 'production') {
-    logger.fatal(msg);
-    process.exit(1);
-  }
-  // In development, run without live AIS: simulated ships (Admin dashboard), alerts, the AI watch
-  // and maintenance still work. Edit .env and restart to ingest the live feed.
-  logger.error(`${msg} (running without live AIS: simulated ships only)`);
-}
 
 const redis = createRedis('ingestor');
 
@@ -42,7 +31,7 @@ const lockTimer = setInterval(() => {
 const startedAt = Date.now();
 // Before any database work: the API starts an ingestor of its own when it hears of none.
 redis
-  .set(INGEST_STATS_KEY, JSON.stringify({ connected: false, live_feed: Boolean(config.AISSTREAM_API_KEY), feed_enabled: true, msgPerSec: 0, pid: process.pid, startedAt, updatedAt: startedAt }), 'EX', 60)
+  .set(INGEST_STATS_KEY, JSON.stringify({ connected: false, live_feed: true, feed_enabled: true, msgPerSec: 0, pid: process.pid, startedAt, updatedAt: startedAt }), 'EX', 60)
   .catch(() => {});
 /** Switched in the Admin dashboard (Live feed → Start / Stop); read again every few seconds. */
 let feedEnabled = true;
@@ -64,15 +53,16 @@ const { batcher, sweepGaps } = createPipeline({
   watch,
 });
 
-const stream = config.AISSTREAM_API_KEY ? new AisStreamClient({
-  apiKey: config.AISSTREAM_API_KEY,
-  boundingBoxes: config.AIS_BBOXES,
-  messageTypes: SUBSCRIBED_MESSAGE_TYPES,
-  onMessage: (msg, receivedAt) => {
-    const out = normalize(msg, receivedAt);
-    if (out.length) batcher.push(...out);
-  },
-}) : null;
+// The live AIS source (src/ingest/provider.ts), following the areas an admin chose.
+const feed = createLiveFeed((msg, receivedAt) => {
+  const out = normalize(msg, receivedAt);
+  if (out.length) batcher.push(...out);
+}, (await getSettings('ingest', true)).areas);
+const stream = feed?.socket ?? null;
+if (!feed) {
+  // Simulated ships (Admin dashboard), alerts, the AI watch and maintenance still work.
+  logger.error('No live AIS source: AIS_PROVIDER=aisstream needs AIS_STREAM_URL and AIS_API_KEY in backend/.env (running with simulated ships only)');
+}
 
 // Stats heartbeat: logged every 10 s and published to Redis for /api/health, /api/stats and the
 // admin dashboard, which also reads it to know that an ingestor is running at all.
@@ -86,6 +76,7 @@ const publishStats = (log = false) => {
     live_feed: Boolean(stream),
     feed_enabled: feedEnabled,
     feedError: feedEnabled ? (stream?.lastError ?? null) : null,
+    feed: feed?.info() ?? null,
     msgPerSec: rate,
     rawMessages: stream?.messages ?? 0,
     lastMessageAt: stream?.lastMessage || null,
@@ -98,9 +89,17 @@ const publishStats = (log = false) => {
   redis.set(INGEST_STATS_KEY, JSON.stringify(stats), 'EX', 60).catch(() => {});
 };
 
-/** Connects to or disconnects from aisstream to match the admin's switch. */
+/** Connects to or disconnects from the source to match the admin's switch, and follows the chosen areas. */
+let feedShape = '';
 const applyFeed = async () => {
-  const enabled = (await getSettings('ingest', true)).enabled;
+  const { enabled, areas } = await getSettings('ingest', true);
+  feed?.setAreas(areas);
+  // The areas the source accepted (and its limits) arrive after it connects: tell the dashboard.
+  const shape = JSON.stringify(feed?.info() ?? null);
+  if (shape !== feedShape) {
+    feedShape = shape;
+    publishStats();
+  }
   if (enabled === feedEnabled && (!stream || stream.started === enabled)) return;
   feedEnabled = enabled;
   if (enabled) stream?.start();

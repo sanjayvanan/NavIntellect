@@ -52,9 +52,13 @@ export const storageSettingsSchema = z.object({
   guard_percent: z.number().int().min(50).max(95),
 });
 
-/** The live AIS feed (Admin dashboard → Live feed). Off: the ingestor disconnects from aisstream. */
-export const ingestSettingsSchema = z.object({ enabled: z.boolean() });
+/**
+ * The live AIS feed (Admin dashboard → Live feed). Off: the ingestor disconnects from the source.
+ * `areas`: where ships are followed (the source limits the total area by access level).
+ */
+export const ingestSettingsSchema = z.object({ enabled: z.boolean(), areas: z.array(box).min(1).max(10) });
 
+export type IngestSettingsValue = z.infer<typeof ingestSettingsSchema>;
 export type WatchSettingsValue = z.infer<typeof watchSettingsSchema>;
 export type StorageSettingsValue = z.infer<typeof storageSettingsSchema>;
 export type AiSettingsValue = z.infer<typeof aiSettingsSchema>;
@@ -64,9 +68,9 @@ export type SettingsKey = keyof typeof SCHEMAS;
 export type SettingsValue<K extends SettingsKey> = z.infer<(typeof SCHEMAS)[K]>;
 
 /** The .env values: the defaults until an admin saves something. */
-export function envDefaults(): { watch: WatchSettingsValue; ai: AiSettingsValue; storage: StorageSettingsValue; ingest: { enabled: boolean } } {
+export function envDefaults(): { watch: WatchSettingsValue; ai: AiSettingsValue; storage: StorageSettingsValue; ingest: IngestSettingsValue } {
   return {
-    ingest: { enabled: true },
+    ingest: { enabled: true, areas: config.AIS_BBOXES },
     watch: {
       enabled: config.WATCH_ENABLED,
       areas: config.WATCH_BBOXES,

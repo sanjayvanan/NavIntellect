@@ -1,0 +1,435 @@
+/* The 3D ship view: a full-screen scene with a game-style heads-up display over it. */
+
+.s3d {
+  --s3d-teal: #16c5d8;
+  --s3d-ink: rgba(6, 18, 30, 0.62);
+  --s3d-line: rgba(160, 225, 235, 0.22);
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  overflow: hidden;
+  background: #06121e;
+  color: #eef6fa;
+  font-family: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: s3d-in 0.35s ease-out;
+}
+
+@keyframes s3d-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.s3d-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.s3d-canvas:active {
+  cursor: grabbing;
+}
+
+/* Darker corners keep the readouts legible over a bright sky or sea. */
+.s3d-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(4, 12, 22, 0.42) 0%, transparent 16%, transparent 72%, rgba(4, 12, 22, 0.5) 100%),
+    radial-gradient(ellipse at center, transparent 55%, rgba(4, 12, 22, 0.28) 100%);
+}
+
+.s3d-card {
+  position: absolute;
+  padding: 12px 16px;
+  border: 1px solid var(--s3d-line);
+  border-radius: 10px;
+  background: var(--s3d-ink);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+
+.s3d-id {
+  top: max(16px, env(safe-area-inset-top));
+  left: max(16px, env(safe-area-inset-left));
+  max-width: min(360px, calc(100vw - 150px));
+}
+
+.s3d-id h2 {
+  margin: 4px 0 2px;
+  overflow: hidden;
+  font-family: 'Saira', 'IBM Plex Sans', sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s3d-id p {
+  margin: 0;
+  font-size: 13px;
+  color: #cfe6ee;
+}
+
+.s3d-id .s3d-dim {
+  margin-top: 2px;
+  color: #8fb1bf;
+  font-size: 12px;
+}
+
+.s3d-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--s3d-teal);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.s3d-live i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--s3d-teal);
+  box-shadow: 0 0 0 0 rgba(22, 197, 216, 0.7);
+  animation: s3d-pulse 1.8s infinite;
+}
+
+@keyframes s3d-pulse {
+  70% { box-shadow: 0 0 0 9px rgba(22, 197, 216, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(22, 197, 216, 0); }
+}
+
+/* Compass tape: slides under a fixed needle as the camera turns. */
+.s3d-compass {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  width: min(420px, 42vw);
+  height: 46px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border-bottom: 1px solid var(--s3d-line);
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
+}
+
+.s3d-tape {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  display: flex;
+  /* The tape is laid out three times; the middle copy starts under the needle. */
+  margin-left: calc(-24 * 46px - 23px);
+  will-change: transform;
+}
+
+.s3d-tape span {
+  flex: none;
+  width: 46px;
+  color: #9fc0cc;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  text-align: center;
+}
+
+.s3d-tape span.major {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.s3d-needle {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  background: var(--s3d-teal);
+}
+
+.s3d-compass output {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--s3d-teal);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.s3d-close {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid var(--s3d-line);
+  border-radius: 10px;
+  background: var(--s3d-ink);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.s3d-close:hover,
+.s3d-close:focus-visible {
+  border-color: var(--s3d-teal);
+  outline: none;
+}
+
+.s3d kbd {
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 4px;
+  color: #b9d3dc;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+}
+
+.s3d-nav {
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 236px;
+}
+
+.s3d-speed {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--s3d-line);
+}
+
+.s3d-speed strong {
+  font-family: 'Saira', 'IBM Plex Sans', sans-serif;
+  font-size: 44px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.s3d-speed span {
+  color: var(--s3d-teal);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.s3d-nav dl {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+
+.s3d-nav dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.s3d-nav dt {
+  color: #8fb1bf;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.s3d-nav dd {
+  margin: 0;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.s3d-controls {
+  position: absolute;
+  left: 50%;
+  bottom: max(34px, calc(env(safe-area-inset-bottom) + 20px));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  max-width: calc(100vw - 560px);
+  transform: translateX(-50%);
+}
+
+.s3d-group {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--s3d-line);
+  border-radius: 10px;
+  background: var(--s3d-ink);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.s3d-group button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #cfe6ee;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.s3d-group button:hover,
+.s3d-group button:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+
+.s3d-group button.active {
+  background: var(--s3d-teal);
+  color: #04212a;
+  font-weight: 600;
+}
+
+.s3d-group button.active kbd {
+  border-color: rgba(4, 33, 42, 0.45);
+  color: #04212a;
+}
+
+.s3d-hint,
+.s3d-credit,
+.s3d-loading {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.s3d-hint {
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  color: #cfe6ee;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.s3d-credit {
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  max-width: 250px;
+  color: rgba(220, 235, 240, 0.62);
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.s3d-loading {
+  top: 76px;
+  left: 50%;
+  padding: 5px 12px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--s3d-ink);
+  color: #cfe6ee;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.s3d-error {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: 360px;
+  padding: 22px 24px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--s3d-line);
+  border-radius: 12px;
+  background: #0b1c2c;
+  text-align: center;
+}
+
+.s3d-error p {
+  margin: 8px 0 16px;
+  color: #b9d3dc;
+  font-size: 13px;
+}
+
+.s3d-error button {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 8px;
+  background: var(--s3d-teal);
+  color: #04212a;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Phones and narrow windows: the readouts shrink and the buttons take the full width. */
+@media (max-width: 900px) {
+  .s3d-compass {
+    top: auto;
+    bottom: 150px;
+    width: 60vw;
+    display: none;
+  }
+
+  .s3d-nav {
+    top: 108px;
+    bottom: auto;
+    width: 176px;
+    padding: 9px 12px;
+  }
+
+  .s3d-speed strong {
+    font-size: 30px;
+  }
+
+  .s3d-controls {
+    max-width: calc(100vw - 20px);
+    width: calc(100vw - 20px);
+    gap: 6px;
+  }
+
+  .s3d-group button {
+    padding: 8px 9px;
+    font-size: 12px;
+  }
+
+  .s3d-group kbd,
+  .s3d-close kbd,
+  .s3d-credit {
+    display: none;
+  }
+
+  .s3d-hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s3d,
+  .s3d-live i {
+    animation: none;
+  }
+}

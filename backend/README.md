@@ -1,9 +1,9 @@
 # Coastal Surveillance Backend
 
-Live AIS ingestion from [aisstream.io](https://aisstream.io) into PostgreSQL + PostGIS (hosted on **Supabase**). It serves the existing map frontend, pushes live updates over WebSocket, keeps track history, runs geofence alerts and handles JWT auth.
+Live AIS ingestion from [Open Waters AIS](https://openwaters.io/ais/) into PostgreSQL + PostGIS (hosted on **Supabase**). It serves the existing map frontend, pushes live updates over WebSocket, keeps track history, runs geofence alerts and handles JWT auth.
 
 ```
-aisstream.io ──ws──▶ ingestor ──(1s batches, 1 tx)──▶ Supabase Postgres + PostGIS
+Open Waters AIS ─ws─▶ ingestor ──(1s batches, 1 tx)──▶ Supabase Postgres + PostGIS
                         │                                      ▲
                         └── Redis pub/sub (ais:updates, alerts:new)
                                        │                       │
@@ -23,15 +23,15 @@ The live feed is switched on and off in the Admin dashboard (Live feed → Start
 3. Backend:
    ```bash
    cd backend
-   cp .env.example .env      # DATABASE_URL = Supabase session pooler URI, AISSTREAM_API_KEY, JWT_SECRET
+   cp .env.example .env      # DATABASE_URL = Supabase session pooler URI, JWT_SECRET (the AIS source needs no key)
    npm install
    npm run dev               # checks DB + Redis, applies migrations, runs API (:3000) + ingestor
    npm run seed:admin -- admin@example.com 'a-strong-password'   # once, in another terminal
    ```
 4. Frontend: `cd ../frontend && npm run dev`. If the API is not on `localhost:3000`, set `VITE_API_BASE_URL` in `frontend/.env`.
 
-`npm run dev` output is prefixed `[api]` / `[ingest]`; Ctrl+C stops both. Without an aisstream key the ingestor
-idles and the API keeps serving. Run pieces separately with `npm run dev:api` / `npm run dev:ingestor`.
+`npm run dev` output is prefixed `[api]` / `[ingest]`; Ctrl+C stops both. The live AIS source needs no key (see Ingestion below); if it cannot be
+reached the ingestor keeps retrying and the API keeps serving. Run pieces separately with `npm run dev:api` / `npm run dev:ingestor`.
 
 All tables live in the `ais` schema (`DB_SCHEMA`), which Supabase's auto-generated REST API does **not** expose,
 so password hashes and data are only reachable through this backend. Tests use a separate `ais_test` schema.
@@ -54,7 +54,7 @@ No Supabase? `docker compose --profile local-db up -d db` gives a local PostGIS 
 | `job_state` | table | Watermarks for background jobs. `tracks` marks where packed history ends and the raw tail begins. |
 
 ### Storage budget (Supabase free tier, 500 MB)
-Measured worldwide on aisstream: about 55 positions/s, which is about 4.75 M per day from about 25 k ships an hour.
+Measured worldwide on aisstream.io (before it closed): about 55 positions/s, which is about 4.75 M per day from about 25 k ships an hour.
 
 | Data | Cost | In 500 MB |
 |---|---|---|
@@ -67,7 +67,9 @@ History is also thinned to at most one point per ship every `POSITIONS_SAMPLE_SE
 A **storage guard** runs every 10 minutes. Above 85 % of `DB_SIZE_LIMIT_MB` it drops the oldest past day of tracks, because Supabase turns an over-limit database read-only. On a paid plan, raise `DB_SIZE_LIMIT_MB` and `TRACKS_RETENTION_DAYS`. `GET /api/stats` shows the current use.
 
 ### Ingestion
-- **Normalizing:** `normalize.ts` turns aisstream envelopes into position and static messages.
+- **Source:** `provider.ts` picks the live AIS source from `AIS_PROVIDER`. The default, `openwaters`, is [Open Waters AIS](https://openwaters.io/ais/) (`openwaters.ts`): it works with no account (about 100 square degrees and 20 messages a second, non-commercial); a free personal token in `AIS_API_KEY` raises that to 400 square degrees, and a paid plan lifts the limits and allows commercial use. Its limits arrive when it connects, and the areas an admin chose (Admin dashboard → Live feed, default `AIS_BBOXES`) are cut to fit, first area first. `AIS_PROVIDER=aisstream` with `AIS_STREAM_URL` and `AIS_API_KEY` reads any service that speaks the old aisstream.io format. aisstream.io itself shut down on 31 December 2026. `feedSocket.ts` is the shared socket: reconnects with backoff, restarts a quiet connection, and stops and starts with the admin's switch.
+- **Credit:** ship positions must be credited to Open Waters AIS and its sources (the map's "© Map data" lists them); see [their licence notes](https://openwaters.io/ais/faq/license/) before passing the data on.
+- **Normalizing:** `normalize.ts` turns the source's messages (aisstream-style envelopes; Open Waters events are rewrapped as such) into position and static messages.
   - It drops invalid positions (lat 91, lon 181, 0/0) and nulls AIS "not available" sentinels (SOG 102.3, COG 360, heading 511).
   - It strips the `@` padding from names and maps aisstream's `MessageType` to the ITU message id that the UI colours markers by.
 - **Batching:** `Batcher` flushes every 1 s or every 2000 messages, with one flush in flight at a time.
@@ -138,7 +140,8 @@ The web app requires signing in, but the map's read endpoints stay open while `A
 | GET, POST | `/api/admin/storage`, `/api/admin/storage/cleanup`, `/api/admin/storage/maintenance` | Admin. Database size and what uses it; `{target: tracks\|map\|ships\|alerts\|watch\|ai_traces\|audit, keep_days}` deletes older data now; or run the retention rules now. Retention itself is the `storage` group of `/api/admin/settings` |
 | GET, POST | `/api/admin/simulations` | Admin. List simulated ships with progress and live position; start one `{name?, ship_type, from: [lat, lon], to, speed_kn, interval_s, scenario: none\|stop\|dark\|spoof\|meet, scenario_minutes}` |
 | POST, DELETE | `/api/admin/simulations/:group/stop`, `/api/admin/simulations/:group` | Admin. Stop sending reports; or remove every trace (map, history, alerts, watch events) |
-| GET, POST | `/api/admin/ingest`, `/api/admin/ingest/start`, `/api/admin/ingest/stop` | Admin. The live AIS feed: `{state: running\|connecting\|paused\|stopped\|no_key, enabled, process_running, managed, connected, error, messages_per_second, …}`; start switches it on and starts an ingestor if none is running; stop switches it off (simulated ships and clean-up keep running). Audited |
+| GET, POST | `/api/admin/ingest`, `/api/admin/ingest/start`, `/api/admin/ingest/stop` | Admin. The live AIS feed: `{state: running\|connecting\|paused\|stopped\|no_key, enabled, process_running, managed, connected, error, messages_per_second, areas, provider: {name, tier, area_limit, rate_limit, area_used, boxes}, …}`; start switches it on and starts an ingestor if none is running; stop switches it off (simulated ships and clean-up keep running). Audited |
+| PUT | `/api/admin/ingest/areas` | Admin. `{areas: [[[lat, lon], [lat, lon]], …]}` (1 to 10 boxes): where ships are followed. The source limits the total area by access level; `provider.boxes` in the answer is what it is actually sending. Audited |
 | POST | `/api/ai/explain/watch/:id`, `/api/ai/watch/brief` | Gemini: why one watch event may matter; the watch officer's shift brief |
 | GET | `/api/knowledge/search?q=&k=4` | Signed in. Hybrid search (pgvector + full text) over `knowledge/*.md` → `{mode, results: [{source, title, text, score, matched_by}]}` |
 
@@ -162,7 +165,7 @@ Vessel updates are coalesced per MMSI and sent at most once per second, filtered
 | Command | What it does |
 |---|---|
 | `npm test` | Unit and integration tests, run against `DATABASE_URL` in an isolated `ais_test` schema that is recreated each run. Needs Redis. |
-| `npm run capture -- 30` | Records 30 s of raw aisstream traffic to `test/fixtures/aisstream-sample.jsonl` and prints how each message type normalized. Run this once with your key to confirm the live wire format. |
+| `npm run capture -- 30` | Records 30 s of raw traffic from the live AIS source to `test/fixtures/aisstream-sample.jsonl` and prints how each message type normalized. Use it to check the normalizer against the live wire format. |
 | `npm run replay -- file.jsonl --shift` | Feeds a recording through the full pipeline. Useful for offline demos. |
 | `npm run build` / `start:api` / `start:ingestor` | Production build and start. |
 | `npm run eval -- --dry-run` | Copilot evals (`evals/`): checks the cases and shows the Gemini budget a run would need. Without `--dry-run` it runs them against Gemini (spends free-tier requests; see `docs/AI_FEATURES.md`). |

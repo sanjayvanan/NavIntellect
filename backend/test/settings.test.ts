@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiSettingsSchema, envDefaults, storageSettingsSchema, watchSettingsSchema } from '../src/settings/appSettings.js';
+import { aiSettingsSchema, envDefaults, ingestSettingsSchema, storageSettingsSchema, watchSettingsSchema } from '../src/settings/appSettings.js';
 
 describe('admin settings', () => {
   it('starts from the .env values, which are valid', () => {
@@ -7,6 +7,13 @@ describe('admin settings', () => {
     expect(watchSettingsSchema.safeParse(d.watch).success).toBe(true);
     expect(aiSettingsSchema.safeParse(d.ai).success).toBe(true);
     expect(storageSettingsSchema.safeParse(d.storage).success).toBe(true);
+    expect(ingestSettingsSchema.safeParse(d.ingest).success).toBe(true);
+  });
+
+  it('follows areas a free AIS source accepts by default', () => {
+    // The old whole-world setting cannot be had for free any more; it must not be the default.
+    const area = envDefaults().ingest.areas.reduce((n, [[a, b], [c, e]]) => n + Math.abs(a - c) * Math.abs(b - e), 0);
+    expect(area).toBeLessThanOrEqual(100);
   });
 
   it('keeps storage settings in safe ranges', () => {

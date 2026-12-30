@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { useMap } from 'react-leaflet'
 import L from 'leaflet'
 import { useSelector, useDispatch } from 'react-redux'
-import { fetchShips, setSelectedShip, upsertShips, showTrack, hideTrack, FULL_DETAIL_ZOOM } from '../store/shipSlice'
+import { fetchShips, setSelectedShip, upsertShips, showTrack, hideTrack, openShip3d, FULL_DETAIL_ZOOM } from '../store/shipSlice'
 import { alertReceived } from '../store/alertsSlice'
 import { connectLiveSocket } from '../services/liveSocket'
 import { getSession, refreshSession } from '../services/api'
@@ -561,6 +561,12 @@ function ShipLayer() {
                 onShow={(hours) => dispatch(showTrack({ mmsi: liveSelected.mmsi, hours }))}
                 onHide={() => dispatch(hideTrack())}
               />
+              <div className="detail-row view3d-row">
+                <button type="button" className="view3d-button" data-guide="ship.view3d" onClick={() => dispatch(openShip3d(liveSelected.mmsi))}>
+                  <span aria-hidden="true">◈</span> View in 3D
+                  <small>the ship, the sea and the coast around it</small>
+                </button>
+              </div>
               <FleetToggle key={`fleet-${liveSelected.mmsi}`} mmsi={liveSelected.mmsi} />
               <div className="detail-row ai-row">
                 <AiExplain
@@ -590,6 +596,12 @@ function ShipLayer() {
                 onShow={(hours) => dispatch(showTrack({ mmsi: liveSelected.mmsi, hours }))}
                 onHide={() => dispatch(hideTrack())}
               />
+              <div className="detail-row view3d-row">
+                <button type="button" className="view3d-button" data-guide="ship.view3d" onClick={() => dispatch(openShip3d(liveSelected.mmsi))}>
+                  <span aria-hidden="true">◈</span> View in 3D
+                  <small>the ship, the sea and the coast around it</small>
+                </button>
+              </div>
               <FleetToggle key={`fleet-${liveSelected.mmsi}`} mmsi={liveSelected.mmsi} />
               <div className="detail-row ai-row">
                 <AiExplain

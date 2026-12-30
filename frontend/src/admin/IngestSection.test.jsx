@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const adminApi = vi.hoisted(() => ({ ingest: vi.fn(), startIngest: vi.fn(), stopIngest: vi.fn() }))
+const adminApi = vi.hoisted(() => ({ ingest: vi.fn(), startIngest: vi.fn(), stopIngest: vi.fn(), saveIngestAreas: vi.fn() }))
 vi.mock('../services/admin', () => ({ adminApi }))
 
 import IngestSection from './IngestSection'
@@ -12,7 +12,10 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const status = (o) => ({
   state: 'stopped', enabled: true, key_set: true, process_running: false, managed: false, can_start_process: true,
-  connected: false, error: null, messages_per_second: 0, last_message_at: null, started_at: null, ...o,
+  connected: false, error: null, messages_per_second: 0, last_message_at: null, started_at: null,
+  areas: [[[14, 68.5], [24, 74.5]], [[0.5, 102.5], [2.5, 105.5]]],
+  provider: { id: 'openwaters', name: 'Open Waters AIS', credit: 'Open Waters AIS', tier: 'anonymous', area_limit: 100, rate_limit: 20, area_requested: 66, area_used: 66, boxes: null },
+  ...o,
 })
 const RUNNING = status({ state: 'running', process_running: true, managed: true, connected: true, messages_per_second: 52.4, last_message_at: new Date().toISOString(), started_at: new Date().toISOString() })
 
@@ -70,10 +73,10 @@ describe('IngestSection (admin: live feed)', () => {
   })
 
   it('says why no ships arrive when the AIS provider cannot be reached', async () => {
-    adminApi.ingest.mockResolvedValue(status({ state: 'connecting', process_running: true, error: 'getaddrinfo ENOTFOUND stream.aisstream.io' }))
+    adminApi.ingest.mockResolvedValue(status({ state: 'connecting', process_running: true, error: 'getaddrinfo ENOTFOUND ais.openwaters.io' }))
     await render()
-    expect(host.querySelector('.adm-pill').textContent).toBe('Cannot reach aisstream · retrying')
-    expect(host.textContent).toContain('The AIS provider cannot be reached')
+    expect(host.querySelector('.adm-pill').textContent).toBe('Cannot reach the AIS source · retrying')
+    expect(host.textContent).toContain('Open Waters AIS cannot be reached right now')
     expect(button().textContent).toBe('Stop ingestor')
     // It retries by itself, so the page does not poll fast for ever.
     adminApi.ingest.mockClear()
@@ -86,9 +89,35 @@ describe('IngestSection (admin: live feed)', () => {
   it('explains a missing API key and a failed request', async () => {
     adminApi.ingest.mockResolvedValue(status({ state: 'no_key', key_set: false, process_running: true }))
     await render()
-    expect(host.textContent).toContain('AISSTREAM_API_KEY is not set')
+    expect(host.textContent).toContain('needs AIS_STREAM_URL and AIS_API_KEY')
     adminApi.stopIngest.mockRejectedValue(new Error('Requires role admin'))
     await click(button())
     expect(host.querySelector('[role="alert"]').textContent).toBe('Requires role admin')
+  })
+
+  it('shows the source and its limits, and saves the areas an admin chooses', async () => {
+    adminApi.ingest.mockResolvedValue(RUNNING)
+    await render()
+    expect(host.textContent).toContain('Source: Open Waters AIS · no account (anonymous access) · up to 100 square degrees and 20 messages a second')
+    expect(host.textContent).toContain('66 square degrees of 100 allowed · receiving 66')
+    const save = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save areas')
+    expect(save.disabled).toBe(true) // nothing changed yet
+
+    // Adding the English Channel (13.75 sq°) still fits; saving sends all three boxes.
+    await click([...host.querySelectorAll('.adm-presets button')].find((b) => b.textContent === 'English Channel'))
+    expect(host.textContent).toContain('79.8 square degrees of 100 allowed')
+    const saved = { ...RUNNING, areas: [...RUNNING.areas, [[49, -3], [51.5, 2.5]]] }
+    adminApi.saveIngestAreas.mockResolvedValue(saved)
+    adminApi.ingest.mockResolvedValue(saved)
+    await click(save)
+    expect(adminApi.saveIngestAreas).toHaveBeenCalledWith(saved.areas)
+    expect(save.disabled).toBe(true)
+  })
+
+  it('warns when the areas are larger than the source allows', async () => {
+    adminApi.ingest.mockResolvedValue(RUNNING)
+    await render()
+    await click([...host.querySelectorAll('.adm-presets button')].find((b) => b.textContent === 'India west coast'))
+    expect(host.textContent).toContain('126 square degrees of 100 allowed: over the limit')
   })
 })

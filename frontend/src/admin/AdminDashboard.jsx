@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux'
 import { adminApi } from '../services/admin'
 import { navigate } from '../hooks/usePath'
 import { WATCH_TYPES } from '../utils/watchText'
+import AreasEditor from './AreasEditor'
 import BarChart from './BarChart'
 import IngestSection from './IngestSection'
 import Section from './Section'
@@ -20,12 +21,6 @@ const FEATURE_LABEL = {
   watch_brief: 'Watch officer brief',
   eval: 'Evals',
 }
-const AREA_PRESETS = [
-  { label: 'India coast', box: [[5, 65], [24, 90]] },
-  { label: 'Singapore Strait', box: [[1.0, 103.4], [1.5, 104.5]] },
-  { label: 'Strait of Hormuz', box: [[25.5, 55.5], [27.0, 57.5]] },
-]
-
 const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString())
 const usd = (n) => (n == null ? '–' : `$${Number(n).toFixed(n < 1 ? 4 : 2)}`)
 const pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0)
@@ -116,45 +111,6 @@ function SettingsForm({ group, data, onSaved, children }) {
           {state.status === 'idle' &&
             (data.meta.updated_at ? `Last changed ${when(data.meta.updated_at)}${data.meta.updated_by_email ? ` by ${data.meta.updated_by_email}` : ''}` : 'Using the server defaults (.env)')}
         </span>
-      </div>
-    </div>
-  )
-}
-
-function AreasEditor({ areas, onChange }) {
-  const set = (i, corner, axis, v) => onChange(areas.map((a, j) => (j !== i ? a : a.map((c, k) => (k !== corner ? c : c.map((x, l) => (l === axis ? v : x)))))))
-  return (
-    <div className="adm-areas">
-      <span className="adm-areas-title">Watch areas</span>
-      <small>Corners in degrees (south-west and north-east). Ships are watched inside these boxes only.</small>
-      {areas.map((a, i) => (
-        <div className="adm-area" key={i}>
-          {[
-            [0, 0, 'South lat'],
-            [0, 1, 'West lon'],
-            [1, 0, 'North lat'],
-            [1, 1, 'East lon'],
-          ].map(([c, ax, l]) => (
-            <label key={l}>
-              <span>{l}</span>
-              <input type="number" step="0.1" value={a[c][ax]} onChange={(e) => set(i, c, ax, e.target.value === '' ? '' : Number(e.target.value))} />
-            </label>
-          ))}
-          <button type="button" className="adm-link" disabled={areas.length === 1} onClick={() => onChange(areas.filter((_, j) => j !== i))}>
-            Remove
-          </button>
-        </div>
-      ))}
-      <div className="adm-presets">
-        <span>Add:</span>
-        {AREA_PRESETS.map((p) => (
-          <button key={p.label} type="button" disabled={areas.length >= 10} onClick={() => onChange([...areas, p.box])}>
-            {p.label}
-          </button>
-        ))}
-        <button type="button" disabled={areas.length >= 10} onClick={() => onChange([...areas, [[0, 0], [1, 1]]])}>
-          Custom box
-        </button>
       </div>
     </div>
   )

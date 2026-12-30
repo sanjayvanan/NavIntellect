@@ -1,6 +1,8 @@
 /* eslint-disable react/prop-types -- internal component; the project does not use PropTypes */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { adminApi } from '../services/admin'
+import AreasEditor from './AreasEditor'
+import { totalArea } from './areas'
 import Section from './Section'
 
 const fmt = (n) => Number(n ?? 0).toLocaleString()
@@ -13,10 +15,10 @@ const ago = (iso) => {
 /** What each state means, in the operator's words. */
 const STATE = {
   running: { pill: 'on', text: 'Live · receiving ships', note: null },
-  connecting: { pill: 'warn', text: 'Connecting to aisstream…', note: 'The ingestor is running and is connecting to the AIS feed. Ships appear within a few seconds of connecting.' },
+  connecting: { pill: 'warn', text: 'Connecting to the AIS source…', note: 'The ingestor is running and is connecting to the AIS source. Ships appear within a few seconds of connecting.' },
   paused: { pill: 'off', text: 'Stopped', note: 'The live feed is switched off: no new positions arrive, and ships on the map stay where they were last heard. Simulated ships and storage clean-up keep running.' },
   stopped: { pill: 'off', text: 'Ingestor not running', note: 'No ingestor process is running, so nothing is being received.' },
-  no_key: { pill: 'warn', text: 'No AIS key on the server', note: 'The ingestor is running, but AISSTREAM_API_KEY is not set in backend/.env, so there is no live feed (simulated ships still work). Get a free key at aisstream.io, add it and restart the backend.' },
+  no_key: { pill: 'warn', text: 'No AIS key on the server', note: 'The ingestor is running, but the chosen AIS source needs AIS_STREAM_URL and AIS_API_KEY in backend/.env, so there is no live feed (simulated ships still work). Add them and restart the backend, or set AIS_PROVIDER=openwaters, which needs no key.' },
 }
 
 /**
@@ -29,6 +31,8 @@ function IngestSection({ shipsLastHour, onChange }) {
   const [busy, setBusy] = useState(null) // 'start' | 'stop'
   const [error, setError] = useState(null)
   const [, tick] = useState(0)
+  const [draft, setDraft] = useState(null) // areas being edited, or null = as saved
+  const [saving, setSaving] = useState(false)
   const changeRef = useRef(onChange)
   changeRef.current = onChange
 
@@ -77,18 +81,43 @@ function IngestSection({ shipsLastHour, onChange }) {
     }
   }
 
+  // Where ships are followed. The source limits the total area by access level.
+  const provider = status?.provider
+  const areas = draft ?? status?.areas ?? []
+  const dirty = draft != null && JSON.stringify(draft) !== JSON.stringify(status?.areas)
+  const wanted = totalArea(areas)
+  const limit = provider?.area_limit ?? null
+  const over = limit != null && wanted > limit + 0.05
+  const valid = areas.length > 0 && areas.every((a) => a.flat().every((n) => typeof n === 'number' && Number.isFinite(n)) && a[0][0] !== a[1][0] && a[0][1] !== a[1][1])
+  const saveAreas = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      setStatus(await adminApi.saveIngestAreas(draft))
+      setDraft(null)
+    } catch (err) {
+      setError(err.message || 'Could not save the areas.')
+    } finally {
+      setSaving(false)
+    }
+  }
+  const tier = provider?.tier === 'anonymous' ? 'no account (anonymous access)' : provider?.tier ? `${provider.tier} access` : null
+
   const info = STATE[state] ?? { pill: 'off', text: 'Checking…', note: null }
   const on = state === 'running' || state === 'connecting' || state === 'no_key'
   // "stopped" with the switch on: the process is missing, so Start is what brings it back.
   const canStart = status && !on
   let note = info.note
   // Running but not delivering: say why (the ingestor keeps trying on its own).
+  const source = status?.provider?.name ?? 'the AIS source'
   const feedError = status?.error
-    ? /ENOTFOUND|EAI_AGAIN/.test(status.error)
-      ? 'The AIS provider cannot be reached: its address (stream.aisstream.io) does not resolve right now. This is outside the app; the ingestor keeps retrying and ships arrive as soon as it is back.'
-      : /rejected the subscription|401|403/i.test(status.error)
-        ? `aisstream refused the connection (${status.error}). Check AISSTREAM_API_KEY in backend/.env.`
-        : `Cannot connect to the AIS feed yet (${status.error}). The ingestor keeps retrying.`
+    ? /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|handshake/i.test(status.error)
+      ? `${source} cannot be reached right now (${status.error}). This is outside the app; the ingestor keeps retrying and ships arrive as soon as it is back.`
+      : /429/.test(status.error)
+        ? `${source} is refusing new connections for a moment (too many in a short time). The ingestor waits and tries again by itself.`
+        : /401|403|not valid|invalid/i.test(status.error)
+          ? `${source} refused the token (${status.error}). Check AIS_API_KEY in backend/.env.`
+          : status.error
     : null
   if (state === 'stopped') {
     note += status.can_start_process
@@ -97,7 +126,7 @@ function IngestSection({ shipsLastHour, onChange }) {
   }
 
   return (
-    <Section id="feed" code="01" title="Live feed" aside={<span className={`adm-pill ${info.pill}`}>{busy === 'start' ? 'Starting…' : busy === 'stop' ? 'Stopping…' : feedError && state === 'connecting' ? 'Cannot reach aisstream · retrying' : info.text}</span>}>
+    <Section id="feed" code="01" title="Live feed" aside={<span className={`adm-pill ${info.pill}`}>{busy === 'start' ? 'Starting…' : busy === 'stop' ? 'Stopping…' : feedError && state === 'connecting' ? 'Cannot reach the AIS source · retrying' : info.text}</span>}>
       <div className="adm-feed">
         <div className="adm-feed-actions">
           {canStart ? (
@@ -111,7 +140,7 @@ function IngestSection({ shipsLastHour, onChange }) {
           )}
           <p>
             {on
-              ? 'Ships are received from aisstream.io and written to the map, tracks, alerts and the AI watch.'
+              ? `Ships are received from ${source} and written to the map, tracks, alerts and the AI watch.`
               : 'Start to receive live ships. They appear on the map within a few seconds.'}
           </p>
         </div>
@@ -134,6 +163,41 @@ function IngestSection({ shipsLastHour, onChange }) {
           </div>
         </div>
       </div>
+      {status && (
+        <>
+          <h3>Where ships are followed</h3>
+          <p className="adm-note">
+            Source: <strong>{provider?.name}</strong>
+            {tier ? ` · ${tier}` : ''}
+            {limit != null ? ` · up to ${limit} square degrees` : ' · any area'}
+            {provider?.rate_limit != null ? ` and ${provider.rate_limit} messages a second` : ''}.
+            {provider?.id === 'openwaters' && !status.key_set && ' A free personal token from openwaters.io (AIS_API_KEY in backend/.env) raises this to 400 square degrees; a paid plan lifts the limits and covers commercial use.'}
+          </p>
+          <AreasEditor
+            areas={areas}
+            onChange={setDraft}
+            title="Live feed areas"
+            hint="Corners in degrees (south-west and north-east). Ships are received inside these boxes only; the first boxes are kept when the total is over the limit."
+            presets={['India west coast', 'Mumbai approaches', 'Singapore Strait', 'Strait of Hormuz', 'English Channel']}
+            showArea
+          />
+          <div className="adm-form-actions">
+            <button type="button" className="adm-primary" disabled={!dirty || !valid || saving} onClick={saveAreas}>
+              {saving ? 'Saving…' : 'Save areas'}
+            </button>
+            {dirty && (
+              <button type="button" onClick={() => setDraft(null)} disabled={saving}>
+                Undo changes
+              </button>
+            )}
+            <span className={`adm-form-note ${over ? 'adm-warn' : ''}`} role="status">
+              {wanted} square degrees{limit != null ? ` of ${limit} allowed` : ''}
+              {over ? ': over the limit, so the last box is cut down to fit (or left out). Make the boxes smaller or remove one.' : ''}
+              {!over && !dirty && provider?.area_used != null && state === 'running' ? ` · receiving ${provider.area_used}` : ''}
+            </span>
+          </div>
+        </>
+      )}
       {feedError ? <p className="adm-note adm-warn">{feedError}</p> : note && <p className={`adm-note ${state === 'no_key' || state === 'stopped' ? 'adm-warn' : ''}`}>{note}</p>}
       {error && (
         <p className="adm-note adm-error" role="alert">

@@ -1188,13 +1188,38 @@ describe('admin: live feed switch', () => {
     const stopped = await app.inject({ method: 'POST', url: '/api/admin/ingest/stop', headers: admin() });
     expect(stopped.json()).toMatchObject({ state: 'paused', enabled: false, connected: false });
     const { rows } = await pool.query(`SELECT value FROM app_settings WHERE key = 'ingest'`);
-    expect(rows[0].value).toEqual({ enabled: false });
+    expect(rows[0].value).toMatchObject({ enabled: false });
+    expect(rows[0].value.areas.length).toBeGreaterThan(0); // the areas are kept with the switch
 
     await redis.del(INGEST_STATS_KEY);
     const started = await app.inject({ method: 'POST', url: '/api/admin/ingest/start', headers: admin() });
     expect(started.json()).toMatchObject({ state: 'stopped', enabled: true }); // no ingestor, and the test API cannot start one
     const { rows: log } = await pool.query(`SELECT action FROM audit_log WHERE entity = 'ingest' ORDER BY created_at`);
     expect(log.map((r) => r.action)).toEqual(['ingest.stop', 'ingest.start']);
+    await pool.query(`DELETE FROM app_settings WHERE key = 'ingest'`);
+  });
+
+  it('says where the ships come from and lets an admin choose the areas', async () => {
+    await redis.del(INGEST_STATS_KEY);
+    const before = (await app.inject({ url: '/api/admin/ingest', headers: admin() })).json();
+    expect(before.provider).toMatchObject({ id: 'openwaters', name: 'Open Waters AIS' });
+    expect(before.areas.length).toBeGreaterThan(0);
+
+    const areas = [[[18, 72], [20, 74]], [[1, 103], [1.6, 104.4]]];
+    const saved = await app.inject({ method: 'PUT', url: '/api/admin/ingest/areas', headers: admin(), payload: { areas } });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ areas, enabled: true });
+    // What the ingestor reports once it has reconnected with them (as bin/ingestor.ts does).
+    await redis.set(INGEST_STATS_KEY, JSON.stringify({ connected: true, feed_enabled: true, msgPerSec: 12, feed: { provider: 'openwaters', name: 'Open Waters AIS', credit: 'Open Waters AIS', role: 'anonymous', areaLimit: 100, rateLimit: 20, areaRequested: 4.8, areaUsed: 4.8, boxes: areas } }), 'EX', 60);
+    expect((await app.inject({ url: '/api/admin/ingest', headers: admin() })).json()).toMatchObject({
+      state: 'running', key_set: false,
+      provider: { tier: 'anonymous', area_limit: 100, rate_limit: 20, area_requested: 4.8, area_used: 4.8, boxes: areas },
+    });
+
+    for (const bad of [[], [[[5, 5], [5, 9]]], [[[95, 0], [10, 10]]], Array.from({ length: 11 }, () => [[0, 0], [1, 1]])]) {
+      expect((await app.inject({ method: 'PUT', url: '/api/admin/ingest/areas', headers: admin(), payload: { areas: bad } })).statusCode, JSON.stringify(bad).slice(0, 40)).toBe(400);
+    }
+    await redis.del(INGEST_STATS_KEY);
     await pool.query(`DELETE FROM app_settings WHERE key = 'ingest'`);
   });
 });

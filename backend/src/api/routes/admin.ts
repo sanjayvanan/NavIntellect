@@ -11,7 +11,8 @@ import { toVoyage } from '../../sim/simulator.js';
 import { voyageAt } from '../../sim/voyage.js';
 import { distanceM } from '../../watch/detectors.js';
 import { INGEST_STATS_KEY } from '../../shared/redis.js';
-import { envDefaults, getSettings, getSettingsWithMeta, resetSettings, saveSettings, settingsKeySchema } from '../../settings/appSettings.js';
+import { envDefaults, getSettings, getSettingsWithMeta, ingestSettingsSchema, resetSettings, saveSettings, settingsKeySchema } from '../../settings/appSettings.js';
+import { boxArea, type Box } from '../../ingest/openwaters.js';
 import { watchStatusKey } from '../../watch/index.js';
 import { requireRole } from '../auth/guard.js';
 import type { IngestSupervisor } from '../ingestSupervisor.js';
@@ -32,6 +33,7 @@ import { HttpError, parse } from '../errors.js';
  *   POST   /api/admin/storage/maintenance         run the retention rules and size guard now
  *   GET    /api/admin/ingest                      the live AIS feed: state, whether an ingestor runs, message rate
  *   POST   /api/admin/ingest/start                switch the feed on (and start an ingestor if none is running)
+ *   PUT    /api/admin/ingest/areas                { areas: [[[lat, lon], [lat, lon]], ...] }: where ships are followed
  *   POST   /api/admin/ingest/stop                 switch the feed off (simulated ships and clean-up keep running)
  */
 
@@ -46,6 +48,8 @@ const DELETE_SQL: Record<string, { table: string; sql: string }> = {
   audit: { table: 'audit_log', sql: `DELETE FROM audit_log WHERE created_at < now() - make_interval(days => $1)` },
 };
 const dbBytes = async () => Number((await pool.query<{ b: string }>(`SELECT pg_database_size(current_database())::text AS b`)).rows[0]!.b);
+
+const areaOf = (areas: Box[]) => Math.round(areas.reduce((n, b) => n + boxArea(b), 0) * 10) / 10;
 
 const MAX_ACTIVE_SIM_SHIPS = 20;
 const latLon = z.tuple([z.number().min(-85).max(85), z.number().min(-180).max(180)]);
@@ -73,18 +77,36 @@ export async function adminRoutes(app: FastifyInstance, opts: { redis: Redis; in
 
   /**
    * state: 'running' (connected to aisstream), 'connecting', 'paused' (switched off here),
-   * 'stopped' (no ingestor process), 'no_key' (the server has no AISSTREAM_API_KEY). While
+   * 'stopped' (no ingestor process), 'no_key' (the chosen source needs a key the server lacks). While
    * 'connecting', `error` says why it has not connected yet.
    */
   const ingestStatus = async () => {
     const [settings, raw] = await Promise.all([getSettings('ingest', true), opts.redis.get(INGEST_STATS_KEY).catch(() => null)]);
     const stats = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-    const keySet = Boolean(config.AISSTREAM_API_KEY);
-    const state = !stats ? 'stopped' : !settings.enabled || stats.feed_enabled === false ? 'paused' : !keySet ? 'no_key' : stats.connected ? 'running' : 'connecting';
+    // Only the aisstream-format provider cannot run without a key (and an address).
+    const key = config.AIS_API_KEY || (config.AIS_PROVIDER === 'aisstream' ? config.AISSTREAM_API_KEY : '');
+    const configured = config.AIS_PROVIDER === 'openwaters' || Boolean(key && config.AIS_STREAM_URL);
+    const feed = (stats?.feed ?? null) as Record<string, unknown> | null;
+    const state = !stats ? 'stopped' : !settings.enabled || stats.feed_enabled === false ? 'paused' : !configured ? 'no_key' : stats.connected ? 'running' : 'connecting';
     return {
       state,
       enabled: settings.enabled,
-      key_set: keySet,
+      key_set: Boolean(key),
+      /** Where the ships come from, and what that source allows this server. */
+      provider: {
+        id: config.AIS_PROVIDER,
+        name: (feed?.name as string | undefined) ?? (config.AIS_PROVIDER === 'openwaters' ? 'Open Waters AIS' : 'aisstream-compatible feed'),
+        credit: (feed?.credit as string | null | undefined) ?? null,
+        tier: (feed?.role as string | null | undefined) ?? null,
+        area_limit: (feed?.areaLimit as number | null | undefined) ?? null,
+        rate_limit: (feed?.rateLimit as number | null | undefined) ?? null,
+        area_requested: (feed?.areaRequested as number | undefined) ?? null,
+        area_used: (feed?.areaUsed as number | undefined) ?? null,
+        /** The areas the source is actually sending (the wanted ones, cut to its limit). */
+        boxes: (feed?.boxes as unknown[] | undefined) ?? null,
+      },
+      /** The areas the admin asked for: [[lat, lon], [lat, lon]] corners. */
+      areas: settings.areas,
       process_running: Boolean(stats),
       /** The API runs the ingestor itself (it was not started separately). */
       managed: opts.ingest?.running() ?? false,
@@ -110,7 +132,7 @@ export async function adminRoutes(app: FastifyInstance, opts: { redis: Redis; in
   app.get('/api/admin/ingest', admin, async () => ingestStatus());
 
   app.post('/api/admin/ingest/start', admin, async (req) => {
-    await saveSettings('ingest', { enabled: true }, req.user!.id);
+    await saveSettings('ingest', { ...(await getSettings('ingest', true)), enabled: true }, req.user!.id);
     // No ingestor heard from: run one from here (it reads the switch when it starts).
     const before = await ingestStatus();
     const spawned = !before.process_running && Boolean(opts.ingest?.start());
@@ -120,8 +142,20 @@ export async function adminRoutes(app: FastifyInstance, opts: { redis: Redis; in
     return settled((s) => s.state === 'running' || s.state === 'no_key' || Boolean(s.error), before.process_running ? 8000 : 15_000);
   });
 
+  // Where ships are followed. The source limits the total area; what fits is in provider.boxes.
+  app.put('/api/admin/ingest/areas', admin, async (req) => {
+    const { areas } = parse(ingestSettingsSchema.pick({ areas: true }), req.body ?? {});
+    const before = await ingestStatus();
+    await saveSettings('ingest', { enabled: before.enabled, areas }, req.user!.id);
+    await audit(req.user!.id, 'ingest.areas', 'ingest', null, { areas });
+    if (!before.process_running || !before.enabled) return ingestStatus();
+    // The ingestor reconnects with the new areas within a few seconds.
+    const want = JSON.stringify(areas);
+    return settled((s) => JSON.stringify(s.areas) === want && s.connected && s.provider.area_requested != null && Math.abs(s.provider.area_requested - areaOf(areas)) < 0.2, 9000);
+  });
+
   app.post('/api/admin/ingest/stop', admin, async (req) => {
-    await saveSettings('ingest', { enabled: false }, req.user!.id);
+    await saveSettings('ingest', { ...(await getSettings('ingest', true)), enabled: false }, req.user!.id);
     await audit(req.user!.id, 'ingest.stop', 'ingest', null, {});
     return settled((s) => !s.process_running || !s.connected, 8000);
   });

@@ -53,6 +53,8 @@ const initialState = {
   },
   // Track history drawn for one ship (TrackLayer). mmsi null = no track shown.
   track: { mmsi: null, hours: 24, status: 'idle', points: 0, error: null },
+  // MMSI of the ship shown in the full-screen 3D view (Ship3DHost), or null.
+  view3d: null,
 }
 
 const noTrack = initialState.track
@@ -74,6 +76,13 @@ export const shipSlice = createSlice({
     showTrack: (state, action) => {
       const { mmsi, hours } = action.payload
       state.track = { ...noTrack, mmsi, hours: hours ?? state.track.hours, status: 'loading' }
+    },
+    /** Payload: mmsi. Opens the 3D view of that ship (it follows the ship until closed). */
+    openShip3d: (state, action) => {
+      state.view3d = action.payload ?? null
+    },
+    closeShip3d: (state) => {
+      state.view3d = null
     },
     hideTrack: (state) => {
       state.track = { ...noTrack, hours: state.track.hours }
@@ -153,6 +162,8 @@ export const {
   clearSelectedShip,
   showTrack,
   hideTrack,
+  openShip3d,
+  closeShip3d,
   trackStatus,
   filterShipsByType,
   filterShipsBySpeed,

@@ -4,7 +4,7 @@ import { useMap } from 'react-leaflet'
 import { baseLayers, overlayLayers } from '../config/mapLayers'
 
 /**
- * Data credits of the active map layers, behind a small "© Map data" button in the status bar.
+ * Data credits of the active map layers and of the ship positions, behind a small "© Map data" button in the status bar.
  * The tile providers (OpenStreetMap, Esri, CARTO, OpenSeaMap) require their attribution to be
  * reachable on the map; this replaces Leaflet's corner control, which overlapped the zoom buttons.
  * Opens on click (never on hover, so it can't get stuck open); closes on a second click, Esc,
@@ -53,6 +53,15 @@ function MapCredits() {
               <span dangerouslySetInnerHTML={{ __html: c.html }} />
             </p>
           ))}
+          <p>
+            <strong>Ship positions</strong>
+            <span>
+              <a href="https://openwaters.io/ais/" target="_blank" rel="noreferrer">Open Waters AIS</a> and its sources: volunteer receivers (
+              <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">ODbL</a>), Norwegian Coastal Administration and BarentsWatch (
+              <a href="https://data.norge.no/nlod/en/2.0" target="_blank" rel="noreferrer">NLOD</a>), Fintraffic / digitraffic.fi (
+              <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>)
+            </span>
+          </p>
           <p className="map-credits-lib">
             Map library: <a href="https://leafletjs.com" target="_blank" rel="noreferrer">Leaflet</a>
           </p>
