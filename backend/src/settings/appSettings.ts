@@ -52,17 +52,21 @@ export const storageSettingsSchema = z.object({
   guard_percent: z.number().int().min(50).max(95),
 });
 
+/** The live AIS feed (Admin dashboard → Live feed). Off: the ingestor disconnects from aisstream. */
+export const ingestSettingsSchema = z.object({ enabled: z.boolean() });
+
 export type WatchSettingsValue = z.infer<typeof watchSettingsSchema>;
 export type StorageSettingsValue = z.infer<typeof storageSettingsSchema>;
 export type AiSettingsValue = z.infer<typeof aiSettingsSchema>;
 
-const SCHEMAS = { watch: watchSettingsSchema, ai: aiSettingsSchema, storage: storageSettingsSchema } as const;
+const SCHEMAS = { watch: watchSettingsSchema, ai: aiSettingsSchema, storage: storageSettingsSchema, ingest: ingestSettingsSchema } as const;
 export type SettingsKey = keyof typeof SCHEMAS;
 export type SettingsValue<K extends SettingsKey> = z.infer<(typeof SCHEMAS)[K]>;
 
 /** The .env values: the defaults until an admin saves something. */
-export function envDefaults(): { watch: WatchSettingsValue; ai: AiSettingsValue; storage: StorageSettingsValue } {
+export function envDefaults(): { watch: WatchSettingsValue; ai: AiSettingsValue; storage: StorageSettingsValue; ingest: { enabled: boolean } } {
   return {
+    ingest: { enabled: true },
     watch: {
       enabled: config.WATCH_ENABLED,
       areas: config.WATCH_BBOXES,
@@ -93,6 +97,7 @@ export function envDefaults(): { watch: WatchSettingsValue; ai: AiSettingsValue;
   };
 }
 
+/** The groups edited through the generic settings routes ('ingest' has its own start/stop routes). */
 export const settingsKeySchema = z.enum(['ai', 'watch', 'storage']);
 
 const CACHE_MS = 10_000;

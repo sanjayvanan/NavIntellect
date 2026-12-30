@@ -15,6 +15,7 @@ import { zoomToPoint } from '../map/navigation'
 import SearchBox from './SearchBox'
 import { CloseIcon } from './Icons'
 import AiExplain from './AiExplain'
+import FleetToggle from './FleetToggle'
 import { copilotApi } from '../services/copilot'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { attachSwipeToClose } from '../utils/swipeToClose'
@@ -468,8 +469,18 @@ function ShipLayer() {
     map.on('moveend', fitAfterMove)
     map.on('shippopup:fit', fitAfterMove) // e.g. after the map zooms out to show the ship's track
     const stopFitting = setTimeout(() => map.off('moveend', fitAfterMove), 3000)
+    // The popup grows upward when content is added (an AI briefing, the track periods), which can
+    // push its header, and the close button, off the top of the map: bring it back into view.
+    let height = 0
+    const grown = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      const h = popupEl.offsetHeight
+      if (height && h > height + 8) requestAnimationFrame(fitPopup)
+      height = h
+    })
+    grown?.observe(popupEl)
     return () => {
       closingOurselves = true
+      grown?.disconnect()
       cancelAnimationFrame(frame)
       clearTimeout(stopFitting)
       map.off('moveend', fitAfterMove)
@@ -550,6 +561,7 @@ function ShipLayer() {
                 onShow={(hours) => dispatch(showTrack({ mmsi: liveSelected.mmsi, hours }))}
                 onHide={() => dispatch(hideTrack())}
               />
+              <FleetToggle key={`fleet-${liveSelected.mmsi}`} mmsi={liveSelected.mmsi} />
               <div className="detail-row ai-row">
                 <AiExplain
                   key={liveSelected.mmsi}
@@ -578,6 +590,7 @@ function ShipLayer() {
                 onShow={(hours) => dispatch(showTrack({ mmsi: liveSelected.mmsi, hours }))}
                 onHide={() => dispatch(hideTrack())}
               />
+              <FleetToggle key={`fleet-${liveSelected.mmsi}`} mmsi={liveSelected.mmsi} />
               <div className="detail-row ai-row">
                 <AiExplain
                   key={liveSelected.mmsi}

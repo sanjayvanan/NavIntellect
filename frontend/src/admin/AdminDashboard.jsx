@@ -5,6 +5,7 @@ import { adminApi } from '../services/admin'
 import { navigate } from '../hooks/usePath'
 import { WATCH_TYPES } from '../utils/watchText'
 import BarChart from './BarChart'
+import IngestSection from './IngestSection'
 import Section from './Section'
 import SimulatorSection from './SimulatorSection'
 import StorageSection from './StorageSection'
@@ -164,7 +165,7 @@ function AiSection({ d, settings, onSaved }) {
   return (
     <Section
       id="ai"
-      code="01"
+      code="02"
       title="AI · Gemini"
       aside={
         <span className={`adm-pill ${ai.enabled ? 'on' : 'off'}`}>
@@ -307,14 +308,14 @@ function WatchSection({ d, settings, onSaved }) {
   const w = d.watch
   const s = w.status
   const statusText = !s
-    ? 'Detectors not running (ingestor stopped)'
+    ? 'Detectors not running (start the ingestor under Live feed)'
     : !s.enabled
       ? 'Switched off'
       : s.warming_up
         ? `Warming up · ${fmt(s.ships_tracked)} ships`
         : `Watching ${fmt(s.ships_tracked)} ships · ${fmt(s.messages_per_minute)} reports/min`
   return (
-    <Section id="watch" code="02" title="AI watch" aside={<span className={`adm-pill ${s?.enabled && !s.warming_up ? 'on' : 'off'}`}>{statusText}</span>}>
+    <Section id="watch" code="03" title="AI watch" aside={<span className={`adm-pill ${s?.enabled && !s.warming_up ? 'on' : 'off'}`}>{statusText}</span>}>
       <div className="adm-tiles">
         <Tile label="Open events (72 h)" value={fmt(w.open.total)} sub={`${fmt(w.open.high)} scored 60 or more`} />
         <Tile label="Reviewed by operators" value={fmt(w.verdicts.reviewed)} sub={w.verdicts.useful_share != null ? `${Math.round(w.verdicts.useful_share * 100)}% marked useful` : 'None yet'} />
@@ -377,9 +378,9 @@ function SystemSection({ d }) {
   const sys = d.system
   const ing = sys.ingest
   return (
-    <Section id="system" code="05" title="System">
+    <Section id="system" code="06" title="System">
       <div className="adm-tiles">
-        <Tile label="AIS feed" value={ing ? (ing.connected ? 'Connected' : 'Disconnected') : 'Ingestor not running'} sub={ing ? `${ing.msgPerSec} messages/s` : null} />
+        <Tile label="AIS feed" value={ing ? (ing.connected ? 'Connected' : ing.feed_enabled === false ? 'Stopped' : 'Disconnected') : 'Ingestor not running'} sub={ing ? `${ing.msgPerSec} messages/s` : 'Start it under Live feed'} />
         <Tile label="Ships heard, last hour" value={fmt(sys.ships_last_hour)} />
         <Tile label="Database" value={`${fmt(sys.db_mb)} / ${fmt(sys.db_limit_mb)} MB`} meter={pct(sys.db_mb, sys.db_limit_mb)} />
         <Tile label="Users" value={fmt(Object.values(sys.users_by_role).reduce((a, b) => a + b, 0))} sub={Object.entries(sys.users_by_role).map(([r, n]) => `${n} ${r}`).join(' · ')} />
@@ -431,16 +432,18 @@ function AdminDashboard() {
   }
 
   const sections = [
-    ['ai', '01', 'AI · Gemini'],
-    ['watch', '02', 'AI watch'],
-    ['sim', '03', 'Simulator'],
-    ['storage', '04', 'Storage'],
-    ['system', '05', 'System'],
+    ['feed', '01', 'Live feed'],
+    ['ai', '02', 'AI · Gemini'],
+    ['watch', '03', 'AI watch'],
+    ['sim', '04', 'Simulator'],
+    ['storage', '05', 'Storage'],
+    ['system', '06', 'System'],
   ]
   const go = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   const feed = data?.system?.ingest
   const lights = data
     ? {
+        feed: feed?.connected ? 'ok' : feed && feed.feed_enabled !== false && feed.live_feed !== false ? 'warn' : 'off',
         ai: data.ai.enabled ? 'ok' : 'off',
         watch: !data.watch.status ? 'off' : data.watch.status.warming_up ? 'warn' : data.watch.status.enabled ? 'ok' : 'off',
         sim: feed ? 'ok' : 'off',
@@ -504,6 +507,7 @@ function AdminDashboard() {
           {!data && !error && <p className="adm-empty">Loading…</p>}
           {data && settings && (
             <main className="adm-main">
+              <IngestSection shipsLastHour={data.system.ships_last_hour} onChange={() => load()} />
               <AiSection d={data} settings={settings} onSaved={onSaved} />
               <WatchSection d={data} settings={settings} onSaved={onSaved} />
               <SimulatorSection watchSettings={settings.watch.value} ingestRunning={Boolean(data.system.ingest)} />

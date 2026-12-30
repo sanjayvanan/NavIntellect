@@ -13,6 +13,8 @@ aisstream.io ──ws──▶ ingestor ──(1s batches, 1 tx)──▶ Supaba
 
 The ingestor and the API are separate processes. Ingestion keeps running when the API restarts, and the API can run as several instances because Redis pub/sub fans out the updates.
 
+The live feed is switched on and off in the Admin dashboard (Live feed → Start / Stop ingestor); the ingestor follows the switch within 3 seconds. If no ingestor is running, the API starts one itself as a child process: when an admin presses Start, and 20 seconds after the API starts with the feed switched on. So running only the API is enough to get ships. Set `INGESTOR_AUTOSTART=false` when the ingestor always runs as its own service. Only one ingestor ingests at a time (a Redis lock); a second one waits and takes over if the first stops.
+
 ## Quick start
 
 1. **Supabase**: create a project → *Database → Extensions* → enable **postgis**.
@@ -116,6 +118,8 @@ The web app requires signing in, but the map's read endpoints stay open while `A
 | POST | `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout` | Register, login and refresh are rate-limited to 10/min |
 | GET | `/api/auth/me` | id, email, role, name |
 | GET/PUT/DELETE | `/api/me/preferences` | The signed-in user's settings: `{settings: {mode, view: {lat, lng, zoom}, baseLayer, overlays, …}}`. PUT replaces the document; max 128 KB; unknown keys are kept |
+| GET, POST | `/api/fleet` | Signed in. My fleet, personal to the user: `{limit, vessels}` in the map's ship shape plus `label`, `notes`, `status` (`underway` \| `stopped` \| `silent` \| `no_position`), `open_alerts`, `watch_events`; add a ship `{mmsi, label?, notes?}` (it may not have been heard yet; at most 200 per user) |
+| PATCH, DELETE | `/api/fleet/:mmsi` | Signed in. Change `{label?, notes?}` (null clears), or take the ship out of the fleet |
 | POST | `/api/auth/password` | |
 | GET/POST/PATCH | `/api/users`, GET `/api/audit` | Admin |
 | GET | `/api/health`, `/api/stats` | DB, Redis, ingest freshness, counts and storage size |
@@ -134,6 +138,7 @@ The web app requires signing in, but the map's read endpoints stay open while `A
 | GET, POST | `/api/admin/storage`, `/api/admin/storage/cleanup`, `/api/admin/storage/maintenance` | Admin. Database size and what uses it; `{target: tracks\|map\|ships\|alerts\|watch\|ai_traces\|audit, keep_days}` deletes older data now; or run the retention rules now. Retention itself is the `storage` group of `/api/admin/settings` |
 | GET, POST | `/api/admin/simulations` | Admin. List simulated ships with progress and live position; start one `{name?, ship_type, from: [lat, lon], to, speed_kn, interval_s, scenario: none\|stop\|dark\|spoof\|meet, scenario_minutes}` |
 | POST, DELETE | `/api/admin/simulations/:group/stop`, `/api/admin/simulations/:group` | Admin. Stop sending reports; or remove every trace (map, history, alerts, watch events) |
+| GET, POST | `/api/admin/ingest`, `/api/admin/ingest/start`, `/api/admin/ingest/stop` | Admin. The live AIS feed: `{state: running\|connecting\|paused\|stopped\|no_key, enabled, process_running, managed, connected, error, messages_per_second, …}`; start switches it on and starts an ingestor if none is running; stop switches it off (simulated ships and clean-up keep running). Audited |
 | POST | `/api/ai/explain/watch/:id`, `/api/ai/watch/brief` | Gemini: why one watch event may matter; the watch officer's shift brief |
 | GET | `/api/knowledge/search?q=&k=4` | Signed in. Hybrid search (pgvector + full text) over `knowledge/*.md` → `{mode, results: [{source, title, text, score, matched_by}]}` |
 

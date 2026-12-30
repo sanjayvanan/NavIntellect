@@ -2,7 +2,7 @@ import path from 'node:path';
 import pg from 'pg';
 import { config } from '../config.js';
 import { logger } from '../shared/logger.js';
-import { connectionOptions, searchPathOption } from './connection.js';
+import { connectionOptions, retryReads, searchPathOption } from './connection.js';
 
 export const pool = new pg.Pool({
   ...connectionOptions(config.DATABASE_URL, { ssl: config.DATABASE_SSL, sslCa: config.DATABASE_SSL_CA }),
@@ -10,10 +10,20 @@ export const pool = new pg.Pool({
   max: config.DATABASE_POOL_MAX,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
+  // Keeps idle connections alive through NATs and Supabase's pooler, which otherwise drop them silently.
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
   application_name: `coastal-${path.basename(process.argv[1] ?? 'app').replace(/\.[jt]s$/, '')}`,
 });
 
 pool.on('error', (err) => logger.error({ err }, 'postgres pool error'));
+
+// A pooled connection can be cut while it waits or mid-query (Supabase's pooler, a network blip):
+// reads are tried once more on a fresh connection instead of failing the request.
+pool.query = retryReads(
+  pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>,
+  (err) => logger.warn({ err: err.message }, 'postgres connection lost during a read; retrying once'),
+) as typeof pool.query;
 
 /**
  * A connection dropped while checked out (e.g. Supabase's pooler resetting it) is reported as an

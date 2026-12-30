@@ -5,6 +5,7 @@ import authReducer from './authSlice'
 import alertsReducer from './alertsSlice'
 import copilotReducer, { conversationRestored, loadChat, saveChat } from './copilotSlice'
 import guideReducer from './guideSlice'
+import fleetReducer from './fleetSlice'
 import { mapObjectsReducers } from '../features/mapObjects'
 import { settingsSync } from './settingsSync'
 import { errorMiddleware } from '../middleware/errorMiddleware'
@@ -17,6 +18,7 @@ export const store = configureStore({
     alerts: alertsReducer,
     copilot: copilotReducer,
     guide: guideReducer,
+    fleet: fleetReducer,
     ...mapObjectsReducers,
   },
   middleware: (getDefaultMiddleware) =>
@@ -69,6 +71,8 @@ if (import.meta.hot) {
       ships: newShipModule?.default,
       alerts: alertsReducer,
       copilot: copilotReducer,
+      guide: guideReducer,
+      fleet: fleetReducer,
       ...mapObjectsReducers,
     })
   })

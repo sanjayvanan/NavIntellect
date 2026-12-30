@@ -1,0 +1,333 @@
+/* My fleet panel (sidebar) and the fleet controls elsewhere (ship details, map rings). */
+
+.fleet-panel {
+  --fleet: #079db8;
+  --fleet-underway: #16a34a;
+  --fleet-stopped: #d97706;
+  --fleet-silent: #dc2626;
+  --fleet-none: #9aa3af;
+}
+
+.fleet-panel.dark {
+  --fleet: #16c5d8;
+  --fleet-underway: #4ade80;
+  --fleet-stopped: #fbbf24;
+  --fleet-silent: #f87171;
+}
+
+.fleet-summary .ti-total {
+  margin-bottom: 8px;
+}
+
+.fleet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.fleet-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--panel-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fleet-chips button:hover {
+  background: var(--panel-hover);
+}
+
+.fleet-chips button.active {
+  border-color: var(--fleet);
+  background: color-mix(in srgb, var(--fleet) 14%, transparent);
+}
+
+.fleet-chips em {
+  color: var(--panel-muted);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--fleet-none);
+}
+
+.fleet-dot.underway { background: var(--fleet-underway); }
+.fleet-dot.stopped { background: var(--fleet-stopped); }
+.fleet-dot.silent { background: var(--fleet-silent); }
+.fleet-dot.no_position { background: transparent; box-shadow: inset 0 0 0 2px var(--fleet-none); }
+
+/* Add a ship */
+.fleet-results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  max-height: 232px;
+  overflow-y: auto;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+}
+
+.fleet-results li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 6px;
+}
+
+.fleet-results li:hover {
+  background: var(--panel-hover);
+}
+
+.fleet-results li.fleet-none {
+  color: var(--panel-muted);
+  font-size: 12px;
+}
+
+.fleet-in {
+  flex: none;
+  color: var(--panel-muted);
+  font-size: 12px;
+}
+
+.fleet-panel button.fleet-primary,
+.fleet-editor button,
+.fleet-tools button {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: var(--panel-bg);
+  color: var(--panel-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fleet-panel button.fleet-primary {
+  border-color: var(--fleet);
+  background: var(--fleet);
+  color: #fff;
+  font-weight: 600;
+}
+
+.fleet-panel.dark button.fleet-primary {
+  color: #06222b;
+}
+
+.fleet-panel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.fleet-error {
+  margin: 6px 0 0;
+  color: #dc2626;
+  font-size: 12px;
+}
+
+.fleet-panel.dark .fleet-error {
+  color: #f87171;
+}
+
+.fleet-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+
+.fleet-tools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.fleet-tools button:hover:not(:disabled),
+.fleet-editor button:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+/* The list */
+.fleet-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.fleet-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.fleet-row:disabled {
+  opacity: 1; /* still readable: it only cannot be opened on the map */
+  cursor: default;
+}
+
+.fleet-row:disabled:hover {
+  background: transparent;
+}
+
+.fleet-row .ti-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fleet-badge {
+  flex: none;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.fleet-badge.alert { background: #e53935; }
+.fleet-badge.watch { background: #7c3aed; }
+
+.fleet-notes {
+  font-style: italic;
+}
+
+.fleet-edit {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--panel-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fleet-edit:hover,
+.fleet-edit[aria-expanded='true'] {
+  background: var(--panel-hover);
+  color: var(--panel-text);
+}
+
+.fleet-list li.editing {
+  border-radius: 8px;
+  background: var(--panel-hover);
+}
+
+.fleet-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 10px 10px;
+}
+
+.fleet-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fleet-editor label > span {
+  color: var(--panel-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fleet-editor input,
+.fleet-editor textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  color: var(--panel-text);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.fleet-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fleet-editor button.fleet-danger {
+  margin-left: auto;
+  border-color: rgba(220, 38, 38, 0.45);
+  color: #dc2626;
+}
+
+.fleet-panel.dark .fleet-editor button.fleet-danger {
+  color: #f87171;
+}
+
+/* "Add to my fleet" in the ship details */
+.fleet-toggle {
+  padding: 4px 9px;
+  border: 1px solid rgba(7, 157, 184, 0.55);
+  border-radius: 6px;
+  background: rgba(22, 197, 216, 0.1);
+  color: #087ca6;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fleet-toggle:hover:not(:disabled) {
+  background: rgba(22, 197, 216, 0.2);
+}
+
+.fleet-toggle.in {
+  background: #079db8;
+  border-color: #079db8;
+  color: #fff;
+}
+
+.fleet-toggle:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.dark .fleet-toggle {
+  color: #67e2ef;
+}
+
+.dark .fleet-toggle.in {
+  color: #fff;
+}
+
+.fleet-toggle-note {
+  display: block;
+  margin-top: 3px;
+  color: #e53935;
+  font-size: 11.5px;
+  text-align: right;
+}
+
+/* Ring around a fleet ship on the map */
+.fleet-ring {
+  cursor: pointer;
+}

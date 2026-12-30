@@ -5,7 +5,7 @@ import { AisStreamClient } from '../ingest/aisstream.js';
 import { normalize, SUBSCRIBED_MESSAGE_TYPES } from '../ingest/normalize.js';
 import { createPipeline } from '../ingest/pipeline.js';
 import { logger } from '../shared/logger.js';
-import { createRedis, INGEST_STATS_KEY } from '../shared/redis.js';
+import { createRedis, INGEST_LOCK_KEY, INGEST_STATS_KEY } from '../shared/redis.js';
 import { getSettings } from '../settings/appSettings.js';
 import { createWatch, watchStatusKey } from '../watch/index.js';
 import { startSimulator } from '../sim/simulator.js';
@@ -22,6 +22,30 @@ if (!config.AISSTREAM_API_KEY) {
 }
 
 const redis = createRedis('ingestor');
+
+// One ingestor at a time: a second one (started by hand, or by the API while this one was
+// starting) would write every report twice and raise every alert twice. The lock expires on its
+// own if this process dies; a waiting ingestor then takes over.
+const LOCK_TTL_S = 30;
+const lockId = `${process.pid}:${Date.now()}`;
+const takeLock = () => redis.set(INGEST_LOCK_KEY, lockId, 'EX', LOCK_TTL_S, 'NX').then((r) => r === 'OK', () => true); // Redis down: don't block
+let waiting = false;
+while (!(await takeLock())) {
+  if (!waiting) logger.warn('another ingestor is already running; waiting to take over if it stops');
+  waiting = true;
+  await new Promise((r) => setTimeout(r, 3000));
+}
+const lockTimer = setInterval(() => {
+  redis.set(INGEST_LOCK_KEY, lockId, 'EX', LOCK_TTL_S).catch(() => {});
+}, 10_000);
+
+const startedAt = Date.now();
+// Before any database work: the API starts an ingestor of its own when it hears of none.
+redis
+  .set(INGEST_STATS_KEY, JSON.stringify({ connected: false, live_feed: Boolean(config.AISSTREAM_API_KEY), feed_enabled: true, msgPerSec: 0, pid: process.pid, startedAt, updatedAt: startedAt }), 'EX', 60)
+  .catch(() => {});
+/** Switched in the Admin dashboard (Live feed → Start / Stop); read again every few seconds. */
+let feedEnabled = true;
 // AI watch: rules over the live feed (docs/AI_WATCH.md). Settings come from the admin dashboard
 // (app_settings, .env as the default) and are reloaded every minute.
 const watch = await createWatch({
@@ -50,8 +74,55 @@ const stream = config.AISSTREAM_API_KEY ? new AisStreamClient({
   },
 }) : null;
 
+// Stats heartbeat: logged every 10 s and published to Redis for /api/health, /api/stats and the
+// admin dashboard, which also reads it to know that an ingestor is running at all.
+let lastReceived = 0;
+let lastRateAt = Date.now();
+let rate = 0;
+const publishStats = (log = false) => {
+  const s = batcher.stats;
+  const stats = {
+    connected: stream?.connected ?? false,
+    live_feed: Boolean(stream),
+    feed_enabled: feedEnabled,
+    feedError: feedEnabled ? (stream?.lastError ?? null) : null,
+    msgPerSec: rate,
+    rawMessages: stream?.messages ?? 0,
+    lastMessageAt: stream?.lastMessage || null,
+    ...s,
+    pid: process.pid,
+    startedAt,
+    updatedAt: Date.now(),
+  };
+  if (log) logger.info(stats, 'ingest stats');
+  redis.set(INGEST_STATS_KEY, JSON.stringify(stats), 'EX', 60).catch(() => {});
+};
+
+/** Connects to or disconnects from aisstream to match the admin's switch. */
+const applyFeed = async () => {
+  const enabled = (await getSettings('ingest', true)).enabled;
+  if (enabled === feedEnabled && (!stream || stream.started === enabled)) return;
+  feedEnabled = enabled;
+  if (enabled) stream?.start();
+  else stream?.stop();
+  logger.info({ enabled }, enabled ? 'live AIS feed started' : 'live AIS feed stopped (Admin dashboard)');
+  publishStats();
+};
+
 batcher.start();
-stream?.start();
+await applyFeed();
+publishStats(); // at once, so the API sees that an ingestor is running
+const feedTimer = setInterval(() => void applyFeed().catch(() => {}), 3000);
+// Tell the dashboard quickly when the feed connects or drops, not only at the next heartbeat.
+let wasConnected = false;
+let wasError: string | null = null;
+const connectTimer = setInterval(() => {
+  const now = stream?.connected ?? false;
+  const error = stream?.lastError ?? null;
+  if (now !== wasConnected || error !== wasError) publishStats();
+  wasConnected = now;
+  wasError = error;
+}, 1000);
 // Simulated ships an admin started (Admin dashboard → Simulator), through the same pipeline.
 const stopSimulator = startSimulator((...msgs) => batcher.push(...msgs));
 // Replaces TimescaleDB background jobs: daily partitions, retention, 1-minute track rollup.
@@ -74,25 +145,14 @@ const gapTimer = setInterval(() => {
 const watchTimer = setInterval(() => void watch.sweep(), 60_000);
 void watch.sweep();
 
-// Stats heartbeat: logged and published to Redis for /api/health and /api/stats.
-let lastReceived = 0;
-const STATS_EVERY_S = 10;
 const statsTimer = setInterval(() => {
-  const s = batcher.stats;
-  const rate = (s.received - lastReceived) / STATS_EVERY_S;
-  lastReceived = s.received;
-  const stats = {
-    connected: stream?.connected ?? false,
-    live_feed: Boolean(stream),
-    msgPerSec: Math.round(rate * 10) / 10,
-    rawMessages: stream?.messages ?? 0,
-    lastMessageAt: stream?.lastMessage || null,
-    ...s,
-    updatedAt: Date.now(),
-  };
-  logger.info(stats, 'ingest stats');
-  redis.set(INGEST_STATS_KEY, JSON.stringify(stats), 'EX', 60).catch(() => {});
-}, STATS_EVERY_S * 1000);
+  const received = batcher.stats.received;
+  const now = Date.now();
+  rate = Math.round(((received - lastReceived) / Math.max(1, (now - lastRateAt) / 1000)) * 10) / 10;
+  lastReceived = received;
+  lastRateAt = now;
+  publishStats(true);
+}, 10_000);
 
 let shuttingDown = false;
 async function shutdown(signal: string) {
@@ -102,12 +162,18 @@ async function shutdown(signal: string) {
   clearInterval(gapTimer);
   clearInterval(watchTimer);
   clearInterval(statsTimer);
+  clearInterval(feedTimer);
+  clearInterval(connectTimer);
+  clearInterval(lockTimer);
   stopMaintenance();
   stopHeartbeat();
   stopSimulator();
   stream?.stop();
   await batcher.stop().catch((err) => logger.error({ err }, 'final flush failed'));
   await watch.flush();
+  // Gone at once, so the dashboard shows "not running" and a waiting ingestor can take over.
+  await redis.del(INGEST_STATS_KEY).catch(() => {});
+  await redis.get(INGEST_LOCK_KEY).then((v) => (v === lockId ? redis.del(INGEST_LOCK_KEY) : 0)).catch(() => {});
   await Promise.allSettled([pool.end(), redis.quit()]);
   process.exit(0);
 }

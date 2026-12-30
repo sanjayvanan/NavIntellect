@@ -26,7 +26,7 @@ function StatusLine({ summary }) {
   let text
   let tone = 'ok'
   if (!s) {
-    text = 'Detectors are not running. Start the ingestor to watch the live feed.'
+    text = 'Detectors are not running. An admin can start the ingestor in the Admin dashboard (Live feed).'
     tone = 'off'
   } else if (s.enabled === false) {
     text = 'AI watch is switched off on the server (WATCH_ENABLED=false).'

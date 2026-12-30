@@ -116,7 +116,7 @@ function StorageSection({ settings, watchSettings, SettingsForm, NumberField, on
   return (
     <Section
       id="storage"
-      code="04"
+      code="05"
       title="Storage"
       aside={
         <button type="button" className="adm-ghost" disabled={busy} onClick={runNow}>

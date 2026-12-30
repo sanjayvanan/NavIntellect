@@ -1041,3 +1041,47 @@
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------- live feed */
+.adm-feed {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) 1fr;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.adm-feed-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adm-feed-actions p {
+  margin: 0;
+  color: var(--mu);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.adm-page button.adm-feed-button {
+  padding: 12px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.adm-pill.warn {
+  border-color: rgba(242, 184, 75, 0.45);
+  color: var(--amber);
+}
+
+.adm-pill.warn::before {
+  background: var(--amber);
+  box-shadow: 0 0 8px var(--amber);
+}
+
+@media (max-width: 760px) {
+  .adm-feed {
+    grid-template-columns: 1fr;
+  }
+}

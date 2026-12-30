@@ -31,3 +31,6 @@ Claude outputs/
 
 # Internal docs, kept local only
 docs/
+
+# Vite cache
+.vite/

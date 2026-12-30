@@ -22,14 +22,24 @@ try {
 }
 
 let client;
-try {
-  client = await pool.connect();
-  const { rows } = await client.query<{ v: string }>(`SELECT current_setting('server_version') AS v`);
-  console.log(`✔ postgres ${host} (v${rows[0]!.v})`);
-} catch (err) {
-  console.error(`✖ Cannot connect to Postgres at ${host}: ${(err as Error).message}`);
-  console.error('  Check DATABASE_URL in backend/.env (Supabase → Connect → Session pooler URI).');
-  process.exit(1);
+// The first connection to a hosted database sometimes times out; try a few times before giving up.
+const ATTEMPTS = 3;
+for (let attempt = 1; !client; attempt++) {
+  try {
+    client = await pool.connect();
+    const { rows } = await client.query<{ v: string }>(`SELECT current_setting('server_version') AS v`);
+    console.log(`✔ postgres ${host} (v${rows[0]!.v})`);
+  } catch (err) {
+    client?.release(true);
+    client = undefined;
+    if (attempt < ATTEMPTS) {
+      console.log(`… postgres not answering (${(err as Error).message}), trying again (${attempt + 1}/${ATTEMPTS})`);
+      continue;
+    }
+    console.error(`✖ Cannot connect to Postgres at ${host}: ${(err as Error).message}`);
+    console.error('  Check DATABASE_URL in backend/.env (Supabase → Connect → Session pooler URI).');
+    process.exit(1);
+  }
 }
 try {
   const applied = await migrate(client, config.DB_SCHEMA, (m) => console.log(`  ${m}`));

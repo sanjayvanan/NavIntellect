@@ -3,6 +3,7 @@ import { MapContainer, LayerGroup } from 'react-leaflet'
 import { useSelector } from 'react-redux'
 import ShipLayer from './ShipLayer'
 import TrackLayer from './TrackLayer'
+import FleetLayer from './FleetLayer'
 import AlertCenter from './AlertCenter'
 import { MapObjectsLayers } from '../features/mapObjects'
 import MapContextMenu from './MapContextMenu'
@@ -47,6 +48,7 @@ function MapComponent({ children }) {
       <MapObjectsLayers />
       <MapContextMenu />
       <TrackLayer />
+      <FleetLayer />
       <LayerGroup>
         <ShipLayer />
       </LayerGroup>

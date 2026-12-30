@@ -27,10 +27,13 @@ import { adminRoutes } from './routes/admin.js';
 import { zoneRoutes } from './routes/zones.js';
 import { HitCounter, rateLimitRedis, rateLimitStore } from './rateLimit.js';
 import { ShipCache } from './shipCache.js';
+import type { IngestSupervisor } from './ingestSupervisor.js';
+import { fleetRoutes } from './routes/fleet.js';
 import { wsRoutes } from './ws.js';
 
 /** `aiModel` and `embedder` replace Gemini (tests); embedder null = keyword-only knowledge search. */
-export async function buildServer(deps: { redis: Redis; subscriber: Redis; aiModel?: ModelClient; embedder?: Embedder | null }) {
+/** `ingest`: lets admins start the ingestor from the dashboard (bin/api.ts passes it; tests do not). */
+export async function buildServer(deps: { redis: Redis; subscriber: Redis; aiModel?: ModelClient; embedder?: Embedder | null; ingest?: IngestSupervisor }) {
   const hops = config.TRUST_PROXY;
   const app = Fastify({
     loggerInstance: logger,
@@ -71,10 +74,11 @@ export async function buildServer(deps: { redis: Redis; subscriber: Redis; aiMod
   await app.register(zoneRoutes);
   await app.register(alertRoutes);
   await app.register(watchRoutes, { redis: deps.redis });
-  await app.register(adminRoutes, { redis: deps.redis });
+  await app.register(adminRoutes, { redis: deps.redis, ingest: deps.ingest });
   await app.register(authRoutes, { hits });
   await app.register(userRoutes);
   await app.register(preferenceRoutes);
+  await app.register(fleetRoutes);
   await app.register(annotationRoutes);
   await app.register(aiRoutes, { redis: deps.redis, model: deps.aiModel });
   await app.register(knowledgeRoutes, { redis: deps.redis, embedder: knowledgeEmbedder(deps.embedder) });

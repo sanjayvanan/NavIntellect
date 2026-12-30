@@ -94,8 +94,8 @@ export async function storageMaintenance(opts: MaintenanceOptions) {
 
 /**
  * Forgets ships not heard for `days` (name, type, size, destination): the list of every ship ever
- * seen otherwise grows forever. Ships still on the live map are kept; a ship that is heard again
- * is simply added back. Deletes in batches so the table is never locked for long.
+ * seen otherwise grows forever. Ships still on the live map, and ships in somebody's fleet, are
+ * kept; a ship that is heard again is simply added back. Deletes in batches so the table is never locked for long.
  */
 export async function pruneVessels(days: number): Promise<number> {
   let total = 0;
@@ -105,6 +105,7 @@ export async function pruneVessels(days: number): Promise<number> {
          SELECT v.mmsi FROM vessels v
          WHERE v.last_seen < now() - make_interval(days => $1)
            AND NOT EXISTS (SELECT 1 FROM vessel_latest l WHERE l.mmsi = v.mmsi)
+           AND NOT EXISTS (SELECT 1 FROM fleet_vessels f WHERE f.mmsi = v.mmsi)
          LIMIT 5000)`,
       [days],
     );

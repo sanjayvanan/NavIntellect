@@ -9,6 +9,8 @@ export const CHANNELS = {
 } as const;
 
 export const INGEST_STATS_KEY = `${config.DB_SCHEMA}:ingest:stats`;
+/** Held by the one ingestor that is ingesting; a second one waits for it (see bin/ingestor.ts). */
+export const INGEST_LOCK_KEY = `${config.DB_SCHEMA}:ingest:lock`;
 
 export function createRedis(name: string): Redis {
   const r = new Redis(config.REDIS_URL, {

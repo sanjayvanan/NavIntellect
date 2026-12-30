@@ -7,7 +7,7 @@ import { compactTracks, pruneVessels, reindexBloated, startHeartbeat, storageGua
 import { pool } from '../src/db/pool.js';
 import { normalize } from '../src/ingest/normalize.js';
 import { createPipeline } from '../src/ingest/pipeline.js';
-import { CHANNELS, createRedis } from '../src/shared/redis.js';
+import { CHANNELS, createRedis, INGEST_STATS_KEY } from '../src/shared/redis.js';
 import type { ModelClient } from '../src/ai/copilot.js';
 import { KnowledgeBase, loadCorpus, syncKnowledge, type Embedder } from '../src/ai/knowledge.js';
 import { positionReport, shipStaticData } from './fixtures/messages.js';
@@ -1084,5 +1084,117 @@ describe('AI explain and guide', () => {
     aiScript = [() => ({ text: 'not json' })];
     expect((await post('/api/ai/guide', { ...body, question: 'How do I export a PDF?' })).statusCode).toBe(502);
     expect((await post('/api/ai/guide', { ...body, targets: [{ id: 'Bad Id!', label: 'x' }] })).statusCode).toBe(400);
+  });
+});
+
+describe('my fleet', () => {
+  let auth: { authorization: string };
+  let other: { authorization: string };
+  const signUp = async (email: string) => {
+    await pool.query(`INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'viewer')`, [email, await hashPassword('fleet-password-1')]);
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password: 'fleet-password-1' } });
+    return { authorization: `Bearer ${login.json().access_token}` };
+  };
+
+  it('needs a signed-in user', async () => {
+    expect((await app.inject({ url: '/api/fleet' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: '/api/fleet', payload: { mmsi: 419600001 } })).statusCode).toBe(401);
+  });
+
+  it('adds ships and lists them with live position and status', async () => {
+    auth = await signUp('fleet-owner@test.local');
+    other = await signUp('fleet-other@test.local');
+    await ingest(
+      positionReport({ mmsi: 419600001, lat: 12.5, lon: 74.5, sog: 11, time: minsAgo(2) }),
+      shipStaticData({ mmsi: 419600001, name: 'FLEET ONE', type: 80 }),
+      positionReport({ mmsi: 419600002, lat: 12.6, lon: 74.6, sog: 0, time: minsAgo(3) }),
+      positionReport({ mmsi: 419600003, lat: 12.7, lon: 74.7, sog: 9, time: minsAgo(180) }),
+    );
+    expect((await app.inject({ url: '/api/fleet', headers: auth })).json()).toEqual({ limit: 200, vessels: [] });
+
+    const added = await app.inject({ method: 'POST', url: '/api/fleet', headers: auth, payload: { mmsi: 419600001, label: '  Flagship ', notes: '' } });
+    expect(added.statusCode).toBe(201);
+    expect(added.json()).toMatchObject({ mmsi: 419600001, track_name: 'FLEET ONE', type: 'Tanker', label: 'Flagship', notes: null, status: 'underway', latitude: 12.5, longitude: 74.5 });
+    for (const mmsi of [419600002, 419600003, 419699999]) {
+      expect((await app.inject({ method: 'POST', url: '/api/fleet', headers: auth, payload: { mmsi } })).statusCode).toBe(201);
+    }
+    expect((await app.inject({ method: 'POST', url: '/api/fleet', headers: auth, payload: { mmsi: 419600001 } })).statusCode).toBe(409);
+    expect((await app.inject({ method: 'POST', url: '/api/fleet', headers: auth, payload: { mmsi: 0 } })).statusCode).toBe(400);
+
+    const list = (await app.inject({ url: '/api/fleet', headers: auth })).json() as { vessels: Record<string, unknown>[] };
+    const by = Object.fromEntries(list.vessels.map((v) => [v.mmsi, v]));
+    expect(list.vessels).toHaveLength(4);
+    expect(by[419600002]).toMatchObject({ status: 'stopped', speed_over_ground: 0 });
+    expect(by[419600003]).toMatchObject({ status: 'silent' });
+    // Never heard: listed, without a position.
+    expect(by[419699999]).toMatchObject({ status: 'no_position', latitude: null, track_name: 'MMSI 419699999', open_alerts: 0, watch_events: 0 });
+    expect(typeof by[419600001]!.sensor_timestamp).toBe('number');
+  });
+
+  it('is personal: another user sees and changes nothing of it', async () => {
+    expect((await app.inject({ url: '/api/fleet', headers: other })).json().vessels).toEqual([]);
+    expect((await app.inject({ method: 'PATCH', url: '/api/fleet/419600001', headers: other, payload: { label: 'x' } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'DELETE', url: '/api/fleet/419600001', headers: other })).statusCode).toBe(404);
+  });
+
+  it('edits the label and notes, and removes a ship', async () => {
+    const edited = await app.inject({ method: 'PATCH', url: '/api/fleet/419600001', headers: auth, payload: { notes: 'Dry dock in March' } });
+    expect(edited.json()).toMatchObject({ label: 'Flagship', notes: 'Dry dock in March' }); // label untouched
+    expect((await app.inject({ method: 'PATCH', url: '/api/fleet/419600001', headers: auth, payload: { label: null } })).json()).toMatchObject({ label: null, notes: 'Dry dock in March' });
+    expect((await app.inject({ method: 'PATCH', url: '/api/fleet/419600001', headers: auth, payload: {} })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PATCH', url: '/api/fleet/419600001', headers: auth, payload: { label: 'x'.repeat(61) } })).statusCode).toBe(400);
+
+    expect((await app.inject({ method: 'DELETE', url: '/api/fleet/419600002', headers: auth })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'DELETE', url: '/api/fleet/419600002', headers: auth })).statusCode).toBe(404);
+    expect((await app.inject({ url: '/api/fleet', headers: auth })).json().vessels).toHaveLength(3);
+  });
+
+  it("keeps a fleet ship's details when old ships are forgotten", async () => {
+    await pool.query(`DELETE FROM vessel_latest WHERE mmsi IN (419600001, 419600002)`);
+    await pool.query(`UPDATE vessels SET last_seen = now() - interval '90 days' WHERE mmsi IN (419600001, 419600002)`);
+    await pruneVessels(30);
+    const { rows } = await pool.query(`SELECT mmsi FROM vessels WHERE mmsi IN (419600001, 419600002)`);
+    expect(rows.map((r) => r.mmsi)).toEqual([419600001]); // 419600002 is in nobody's fleet any more
+    const list = (await app.inject({ url: '/api/fleet', headers: auth })).json() as { vessels: Record<string, unknown>[] };
+    expect(list.vessels.find((v) => v.mmsi === 419600001)).toMatchObject({ track_name: 'FLEET ONE', status: 'no_position' });
+  });
+});
+
+describe('admin: live feed switch', () => {
+  const admin = () => ({ authorization: `Bearer ${adminToken}` });
+
+  it('is for admins only', async () => {
+    expect((await app.inject({ url: '/api/admin/ingest' })).statusCode).toBe(401);
+    await pool.query(`INSERT INTO users (email, password_hash, role) VALUES ('feed-viewer@test.local', $1, 'viewer')`, [await hashPassword('feed-password-1')]);
+    const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'feed-viewer@test.local', password: 'feed-password-1' } });
+    const viewer = { authorization: `Bearer ${login.json().access_token}` };
+    expect((await app.inject({ method: 'POST', url: '/api/admin/ingest/start', headers: viewer })).statusCode).toBe(403);
+  });
+
+  it('reports the feed state and remembers the switch', async () => {
+    await redis.del(INGEST_STATS_KEY);
+    // On by default; with no ingestor heard from, it is "stopped".
+    expect((await app.inject({ url: '/api/admin/ingest', headers: admin() })).json()).toMatchObject({ state: 'stopped', enabled: true, process_running: false, can_start_process: false });
+
+    // An ingestor reporting in (as bin/ingestor.ts does).
+    const report = (o: object) => redis.set(INGEST_STATS_KEY, JSON.stringify({ connected: true, feed_enabled: true, msgPerSec: 41.5, lastMessageAt: Date.now(), startedAt: Date.now(), ...o }), 'EX', 60);
+    await report({});
+    const running = (await app.inject({ url: '/api/admin/ingest', headers: admin() })).json();
+    expect(running).toMatchObject({ process_running: true, connected: true, messages_per_second: 41.5 });
+    expect(running.state).toBe(running.key_set ? 'running' : 'no_key');
+
+    // Stop: saved at once; the answer comes when the ingestor has disconnected.
+    setTimeout(() => void report({ connected: false, feed_enabled: false }), 300);
+    const stopped = await app.inject({ method: 'POST', url: '/api/admin/ingest/stop', headers: admin() });
+    expect(stopped.json()).toMatchObject({ state: 'paused', enabled: false, connected: false });
+    const { rows } = await pool.query(`SELECT value FROM app_settings WHERE key = 'ingest'`);
+    expect(rows[0].value).toEqual({ enabled: false });
+
+    await redis.del(INGEST_STATS_KEY);
+    const started = await app.inject({ method: 'POST', url: '/api/admin/ingest/start', headers: admin() });
+    expect(started.json()).toMatchObject({ state: 'stopped', enabled: true }); // no ingestor, and the test API cannot start one
+    const { rows: log } = await pool.query(`SELECT action FROM audit_log WHERE entity = 'ingest' ORDER BY created_at`);
+    expect(log.map((r) => r.action)).toEqual(['ingest.stop', 'ingest.start']);
+    await pool.query(`DELETE FROM app_settings WHERE key = 'ingest'`);
   });
 });

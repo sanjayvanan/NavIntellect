@@ -21,24 +21,47 @@ export class AisStreamClient {
   private ws: WebSocket | null = null;
   private attempt = 0;
   private stopped = false;
+  private running = false;
   private watchdog: NodeJS.Timeout | null = null;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private lastMessageAt = 0;
   connected = false;
   messages = 0;
+  /** Why the feed is not delivering (cannot connect, key rejected), for the admin dashboard; null when it is. */
+  lastError: string | null = null;
 
   constructor(private readonly opts: AisStreamOptions) {}
 
+  /** Connects (and keeps reconnecting). Does nothing when already started. */
   start(): void {
+    if (this.running) return;
+    this.running = true;
     this.stopped = false;
+    this.attempt = 0;
+    this.lastError = null;
     this.connect();
   }
 
+  /** Disconnects and stays disconnected until start() is called again. */
   stop(): void {
+    this.running = false;
     this.stopped = true;
+    this.connected = false;
     if (this.watchdog) clearInterval(this.watchdog);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.ws?.close(1000);
+    this.watchdog = null;
+    this.reconnectTimer = null;
+    const ws = this.ws;
+    this.ws = null; // its late events are ignored (see connect), so a quick restart never connects twice
+    if (ws) {
+      // Still connecting: close() would throw, terminate() drops the handshake.
+      if (ws.readyState === WebSocket.CONNECTING) ws.terminate();
+      else ws.close(1000);
+    }
+  }
+
+  get started(): boolean {
+    return this.running;
   }
 
   get lastMessage(): number {
@@ -47,10 +70,13 @@ export class AisStreamClient {
 
   private connect(): void {
     const url = this.opts.url ?? 'wss://stream.aisstream.io/v0/stream';
-    const ws = new WebSocket(url, { perMessageDeflate: true, handshakeTimeout: 60_000 });
+    // aisstream normally answers in under a second, but now and then a handshake hangs; give up
+    // quickly and try again instead of showing an empty map for a minute or more.
+    const ws = new WebSocket(url, { perMessageDeflate: true, handshakeTimeout: 10_000 });
     this.ws = ws;
 
     ws.on('open', () => {
+      if (this.ws !== ws) return ws.close(1000); // stopped while connecting
       ws.send(
         JSON.stringify({
           APIKey: this.opts.apiKey,
@@ -65,6 +91,7 @@ export class AisStreamClient {
     });
 
     ws.on('message', (data) => {
+      if (this.ws !== ws) return;
       const receivedAt = new Date();
       this.lastMessageAt = receivedAt.getTime();
       this.attempt = 0;
@@ -76,21 +103,27 @@ export class AisStreamClient {
       }
       const p = parsed as { error?: string; MessageType?: string };
       if (p?.error) {
+        this.lastError = `aisstream rejected the subscription: ${String(p.error).slice(0, 200)}`;
         logger.error({ error: p.error }, 'aisstream rejected subscription');
         return;
       }
       if (p?.MessageType === 'SubscriptionConfirmation') return;
+      this.lastError = null;
       this.messages++;
       this.opts.onMessage(parsed, receivedAt);
     });
 
     ws.on('close', (code, reason) => {
+      if (this.ws !== ws) return; // a socket stop() already let go of
       this.connected = false;
       logger.warn({ code, reason: reason.toString() }, 'aisstream disconnected');
       this.scheduleReconnect();
     });
 
-    ws.on('error', (err) => logger.warn({ err: err.message }, 'aisstream socket error'));
+    ws.on('error', (err) => {
+      if (this.ws === ws) this.lastError = err.message.slice(0, 200);
+      logger.warn({ err: err.message }, 'aisstream socket error');
+    });
   }
 
   private armWatchdog(): void {

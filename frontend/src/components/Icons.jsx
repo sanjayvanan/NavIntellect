@@ -59,6 +59,17 @@ export const RouteIcon = (p) => (
   </Svg>
 )
 
+export const FleetIcon = (p) => (
+  // My fleet: an anchor
+  <Svg {...p}>
+    <circle cx="12" cy="5" r="2.2" />
+    <path d="M12 7.2V21" />
+    <path d="M8.5 11h7" />
+    <path d="M4.5 13a7.5 7.5 0 0 0 15 0" />
+    <path d="M3 13h3M18 13h3" />
+  </Svg>
+)
+
 export const WatchIcon = (p) => (
   // AI watch: a radar sweep with one contact
   <Svg {...p}>

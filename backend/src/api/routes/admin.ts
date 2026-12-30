@@ -14,6 +14,7 @@ import { INGEST_STATS_KEY } from '../../shared/redis.js';
 import { envDefaults, getSettings, getSettingsWithMeta, resetSettings, saveSettings, settingsKeySchema } from '../../settings/appSettings.js';
 import { watchStatusKey } from '../../watch/index.js';
 import { requireRole } from '../auth/guard.js';
+import type { IngestSupervisor } from '../ingestSupervisor.js';
 import { HttpError, parse } from '../errors.js';
 
 /**
@@ -29,6 +30,9 @@ import { HttpError, parse } from '../errors.js';
  *   GET    /api/admin/storage                     database size, what uses it, track history per day
  *   POST   /api/admin/storage/cleanup             { target, keep_days }: delete one kind of data older than keep_days now
  *   POST   /api/admin/storage/maintenance         run the retention rules and size guard now
+ *   GET    /api/admin/ingest                      the live AIS feed: state, whether an ingestor runs, message rate
+ *   POST   /api/admin/ingest/start                switch the feed on (and start an ingestor if none is running)
+ *   POST   /api/admin/ingest/stop                 switch the feed off (simulated ships and clean-up keep running)
  */
 
 /** What can be cleaned up by hand, and how. Tables not listed are never deleted from here. */
@@ -62,8 +66,66 @@ const simBody = z
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PACIFIC_DAY = (col: string) => `(${col} AT TIME ZONE 'America/Los_Angeles')::date`;
 
-export async function adminRoutes(app: FastifyInstance, opts: { redis: Redis }) {
+export async function adminRoutes(app: FastifyInstance, opts: { redis: Redis; ingest?: IngestSupervisor }) {
   const admin = { preHandler: requireRole('admin') };
+
+  // ---------------------------------------------------------------- live feed
+
+  /**
+   * state: 'running' (connected to aisstream), 'connecting', 'paused' (switched off here),
+   * 'stopped' (no ingestor process), 'no_key' (the server has no AISSTREAM_API_KEY). While
+   * 'connecting', `error` says why it has not connected yet.
+   */
+  const ingestStatus = async () => {
+    const [settings, raw] = await Promise.all([getSettings('ingest', true), opts.redis.get(INGEST_STATS_KEY).catch(() => null)]);
+    const stats = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+    const keySet = Boolean(config.AISSTREAM_API_KEY);
+    const state = !stats ? 'stopped' : !settings.enabled || stats.feed_enabled === false ? 'paused' : !keySet ? 'no_key' : stats.connected ? 'running' : 'connecting';
+    return {
+      state,
+      enabled: settings.enabled,
+      key_set: keySet,
+      process_running: Boolean(stats),
+      /** The API runs the ingestor itself (it was not started separately). */
+      managed: opts.ingest?.running() ?? false,
+      can_start_process: Boolean(opts.ingest),
+      connected: Boolean(stats?.connected),
+      /** Why the feed is not delivering (e.g. aisstream cannot be reached); the ingestor keeps retrying. */
+      error: state === 'running' || state === 'connecting' ? ((stats?.feedError as string | null | undefined) ?? null) : null,
+      messages_per_second: Number(stats?.msgPerSec ?? 0),
+      last_message_at: stats?.lastMessageAt ? new Date(Number(stats.lastMessageAt)).toISOString() : null,
+      started_at: stats?.startedAt ? new Date(Number(stats.startedAt)).toISOString() : null,
+    };
+  };
+  /** Waits (briefly) for the ingestor to act on a switch, so the answer already shows the result. */
+  const settled = async (done: (s: Awaited<ReturnType<typeof ingestStatus>>) => boolean, ms: number) => {
+    const until = Date.now() + ms;
+    for (;;) {
+      const s = await ingestStatus();
+      if (done(s) || Date.now() >= until) return s;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  };
+
+  app.get('/api/admin/ingest', admin, async () => ingestStatus());
+
+  app.post('/api/admin/ingest/start', admin, async (req) => {
+    await saveSettings('ingest', { enabled: true }, req.user!.id);
+    // No ingestor heard from: run one from here (it reads the switch when it starts).
+    const before = await ingestStatus();
+    const spawned = !before.process_running && Boolean(opts.ingest?.start());
+    await audit(req.user!.id, 'ingest.start', 'ingest', null, { spawned });
+    // Nothing to wait for when there is no ingestor and this API cannot start one.
+    if (!before.process_running && !spawned) return ingestStatus();
+    return settled((s) => s.state === 'running' || s.state === 'no_key' || Boolean(s.error), before.process_running ? 8000 : 15_000);
+  });
+
+  app.post('/api/admin/ingest/stop', admin, async (req) => {
+    await saveSettings('ingest', { enabled: false }, req.user!.id);
+    await audit(req.user!.id, 'ingest.stop', 'ingest', null, {});
+    return settled((s) => !s.process_running || !s.connected, 8000);
+  });
+
   // Same Redis counters as the AI routes, so these are the live numbers.
   const budget = new AiBudget(opts.redis, config.DB_SCHEMA, async () => {
     const s = await getSettings('ai');

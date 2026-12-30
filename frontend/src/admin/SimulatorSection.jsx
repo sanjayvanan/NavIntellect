@@ -99,7 +99,7 @@ function SimulatorSection({ watchSettings, ingestRunning }) {
     if (sailing && sailing < 25) warnings.push('The route is short: the event happens halfway, so give the ship enough sea to sail first.')
     if (sailing && sailing / 2 > 120) warnings.push(`The event only starts after about ${fmtMin(sailing / 2)}. For a quick test, pick a shorter route (20-60 km) or a higher speed.`)
   }
-  if (!ingestRunning) warnings.push('The ingestor is not running. Simulated ships are sent by it: start the backend (npm run dev).')
+  if (!ingestRunning) warnings.push('The ingestor is not running. Simulated ships are sent by it: press Start ingestor under Live feed.')
 
   const start = async () => {
     setBusy('start')
@@ -155,7 +155,7 @@ function SimulatorSection({ watchSettings, ingestRunning }) {
   return (
     <Section
       id="sim"
-      code="03"
+      code="04"
       title="Simulator"
       aside={<span className={`adm-pill ${running.length ? 'on' : 'off'}`}>{running.length ? `${running.length} simulated ships running` : 'Nothing running'}</span>}
     >

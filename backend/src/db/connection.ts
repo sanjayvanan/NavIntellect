@@ -36,3 +36,36 @@ export function searchPathOption(schema: string): string {
   searchPathSql(schema); // validates the name
   return `-c search_path=${schema},extensions,public`;
 }
+
+const CONNECTION_ERROR_CODES = new Set(['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ECONNREFUSED', '57P01', '08006', '08003']);
+const CONNECTION_ERROR_TEXT = /Connection terminated|connection timeout|timeout exceeded when trying to connect/i;
+
+/** True when a query failed because the connection to Postgres was lost, not because of the query. */
+export function isConnectionError(err: unknown): boolean {
+  const e = err as { code?: string; message?: string } | null;
+  return Boolean(e && ((e.code && CONNECTION_ERROR_CODES.has(e.code)) || CONNECTION_ERROR_TEXT.test(e.message ?? '')));
+}
+
+const isRead = (q: unknown): boolean => {
+  const text = typeof q === 'string' ? q : (q as { text?: string } | null)?.text;
+  return typeof text === 'string' && /^\s*select\b/i.test(text);
+};
+
+/**
+ * Wraps a query function so a SELECT that fails because the connection was lost is run once more.
+ * Writes are never repeated: they may already have been applied.
+ */
+export function retryReads<A extends unknown[], R>(
+  query: (...args: A) => Promise<R>,
+  onRetry: (err: Error) => void = () => {},
+): (...args: A) => Promise<R> {
+  return async (...args) => {
+    try {
+      return await query(...args);
+    } catch (err) {
+      if (!isRead(args[0]) || !isConnectionError(err)) throw err;
+      onRetry(err as Error);
+      return query(...args);
+    }
+  };
+}

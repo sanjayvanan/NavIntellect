@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { isConnectionError } from '../db/connection.js';
 import { logger, redactUrl } from '../shared/logger.js';
 
 export class HttpError extends Error {
@@ -31,6 +32,10 @@ export function errorHandler(err: FastifyError | HttpError | Error, req: Fastify
     return reply.status(400).send({ error: 'Invalid input', detail: err.message });
   }
   if (pgCode === '23505') return reply.status(409).send({ error: 'Already exists' });
+  if (isConnectionError(err)) {
+    logger.warn({ err: err.message, url: redactUrl(req.url) }, 'database unreachable');
+    return reply.status(503).header('retry-after', '2').send({ error: 'The database is not reachable right now. Try again in a moment.' });
+  }
   logger.error({ err, url: redactUrl(req.url) }, 'unhandled error');
   return reply.status(500).send({ error: 'Internal server error' });
 }

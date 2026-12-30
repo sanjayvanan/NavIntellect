@@ -40,3 +40,8 @@ function shutdown(code = 0) {
 }
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
+// Closing the terminal window sends SIGHUP; without this the API and ingestor would keep running unseen.
+process.on('SIGHUP', () => shutdown(0));
+process.on('exit', () => {
+  for (const c of children) if (c.exitCode === null) c.kill('SIGTERM');
+});

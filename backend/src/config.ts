@@ -65,6 +65,12 @@ const schema = z.object({
   FLUSH_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
   FLUSH_MAX_ROWS: z.coerce.number().int().positive().default(2000),
   MAX_BUFFER: z.coerce.number().int().positive().default(50000),
+  /**
+   * The API starts the ingestor itself (as a child process) when none is running and the live feed
+   * is switched on: at start-up and when an admin presses Start. Set false when the ingestor always
+   * runs as its own service.
+   */
+  INGESTOR_AUTOSTART: bool.default(true),
   AIS_GAP_MINUTES: z.coerce.number().positive().default(30),
   ALERT_COOLDOWN_MINUTES: z.coerce.number().nonnegative().default(15),
 

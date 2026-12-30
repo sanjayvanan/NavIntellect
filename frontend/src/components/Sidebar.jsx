@@ -12,10 +12,10 @@ import {
   CloseIcon,
   ClusterIcon,
   ExitFullscreenIcon,
+  FleetIcon,
   FullscreenIcon,
   LayersIcon,
   MenuIcon,
-  RouteIcon,
   SettingsIcon,
   ShapesIcon,
   AiSparkIcon,
@@ -31,14 +31,15 @@ import NotificationsPanel from './NotificationsPanel'
 import TrackInfoPanel from './TrackInfoPanel'
 import CopilotPanel from './CopilotPanel'
 import WatchPanel from './WatchPanel'
+import FleetPanel from './FleetPanel'
 import { selectUnreadCount } from '../store/alertsSlice'
 import { loadCopilotStatus } from '../store/copilotSlice'
 import BrandMark from './BrandMark'
 import './Sidebar.css'
 
 // Rail buttons that open a panel, and those whose panel is tall (placed at the top, full height).
-const PANELS = new Set(['copilot', 'watch', 'mapType', 'objects', 'settings', 'notifications', 'trackInfo'])
-const TALL_PANELS = new Set(['copilot', 'watch', 'objects', 'notifications', 'trackInfo'])
+const PANELS = new Set(['copilot', 'watch', 'mapType', 'objects', 'settings', 'notifications', 'trackInfo', 'fleet'])
+const TALL_PANELS = new Set(['copilot', 'watch', 'objects', 'notifications', 'trackInfo', 'fleet'])
 
 // Phones: five labelled tabs; everything else is under "More".
 const PHONE_TABS = [
@@ -48,9 +49,9 @@ const PHONE_TABS = [
   { id: 'objects', Icon: ShapesIcon, label: 'Zones' },
   { id: 'more', Icon: MenuIcon, label: 'More' },
 ]
-const MORE_PANELS = new Set(['more', 'watch', 'mapType', 'settings', 'account'])
+const MORE_PANELS = new Set(['more', 'fleet', 'watch', 'mapType', 'settings', 'account'])
 // Names the shadow-cursor guide points at (data-guide), the same on desktop and phones.
-const GUIDE_NAV = { copilot: 'nav.ai', watch: 'nav.watch', trackInfo: 'nav.ships', notifications: 'nav.alerts', objects: 'nav.zones', more: 'nav.more', mapType: 'nav.layers', settings: 'nav.settings' }
+const GUIDE_NAV = { copilot: 'nav.ai', watch: 'nav.watch', fleet: 'nav.fleet', trackInfo: 'nav.ships', notifications: 'nav.alerts', objects: 'nav.zones', more: 'nav.more', mapType: 'nav.layers', settings: 'nav.settings' }
 
 const sidebarButtons = [
   { id: 'copilot', Icon: AiSparkIcon, label: 'AI copilot' },
@@ -58,9 +59,9 @@ const sidebarButtons = [
   { id: 'mapType', Icon: LayersIcon, label: 'Map layers' },
   { id: 'objects', Icon: ShapesIcon, label: 'Graphical objects' },
   { id: 'settings', Icon: SettingsIcon, label: 'Settings' },
-  { id: 'routes', Icon: RouteIcon, label: 'Routes' },
   { id: 'notifications', Icon: BellIcon, label: 'Notifications' },
   { id: 'trackInfo', Icon: ChartIcon, label: 'Track info' },
+  { id: 'fleet', Icon: FleetIcon, label: 'My fleet' },
 ]
 
 /**
@@ -78,6 +79,7 @@ function Sidebar({ rail, fullscreen }) {
   // The open panel (one at a time): a rail button id ('mapType', 'objects', ...), 'account' or null.
   const [panel, setPanel] = useState(null)
   const unread = useSelector(selectUnreadCount)
+  const fleetCount = useSelector((state) => state.fleet.items.length)
   const selection = useSelector((state) => state.mapObjectsUi.selection)
   const objectCommand = useSelector((state) => state.mapObjectsUi.command)
   const [buttonPosition, setButtonPosition] = useState({ top: 0 })
@@ -143,7 +145,7 @@ function Sidebar({ rail, fullscreen }) {
     const rect = event.currentTarget.getBoundingClientRect()
     // Align the panel with its button, but keep at least ~320px of it on screen.
     const top = Math.max(12, Math.min(rect.top - 6, window.innerHeight - 332))
-    if (!PANELS.has(buttonId)) return // no panel yet (Routes)
+    if (!PANELS.has(buttonId)) return
     // Tall panels (lists) use the full height; small ones line up with their button.
     setButtonPosition({ top: TALL_PANELS.has(buttonId) ? 12 : top })
     setPanel((open) => (open === buttonId ? null : buttonId))
@@ -283,6 +285,13 @@ function Sidebar({ rail, fullscreen }) {
               <CloseIcon size={16} />
             </button>
           </div>
+          <button type="button" className="more-row" data-guide="more.fleet" onClick={() => setPanel('fleet')}>
+            <FleetIcon />
+            <span>
+              My fleet
+              <small>{fleetCount ? `${fleetCount} ${fleetCount === 1 ? 'ship' : 'ships'} you follow` : 'Follow your own ships'}</small>
+            </span>
+          </button>
           <button type="button" className="more-row" data-guide="more.watch" onClick={() => setPanel('watch')}>
             <WatchIcon />
             <span>
@@ -341,6 +350,8 @@ function Sidebar({ rail, fullscreen }) {
       {panel === 'copilot' && <CopilotPanel style={tallStyle} theme={theme} onClose={closePanels} />}
 
       {panel === 'watch' && <WatchPanel style={tallStyle} theme={theme} onClose={closePanels} />}
+
+      {panel === 'fleet' && <FleetPanel style={tallStyle} theme={theme} onClose={closePanels} />}
 
       {panel === 'mapType' && (
         <div className={`layer-control-panel ${theme}`} style={panelStyle} data-guide-panel="layers">
