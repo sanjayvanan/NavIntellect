@@ -263,14 +263,17 @@
 
 .s3d-controls {
   position: absolute;
-  left: 50%;
+  /* Centred with auto margins (not left: 50%), so the row can be as wide as the space between the side panels. */
+  left: 0;
+  right: 0;
   bottom: max(34px, calc(env(safe-area-inset-bottom) + 20px));
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-  max-width: calc(100vw - 560px);
-  transform: translateX(-50%);
+  width: fit-content;
+  max-width: calc(100vw - 640px);
+  margin: 0 auto;
 }
 
 .s3d-group {
@@ -287,7 +290,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
+  padding: 7px 11px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -336,7 +339,7 @@
 .s3d-credit {
   right: max(16px, env(safe-area-inset-right));
   bottom: max(10px, env(safe-area-inset-bottom));
-  max-width: 250px;
+  max-width: 320px;
   color: rgba(220, 235, 240, 0.62);
   font-size: 10px;
   line-height: 1.35;
@@ -407,7 +410,6 @@
 
   .s3d-controls {
     max-width: calc(100vw - 20px);
-    width: calc(100vw - 20px);
     gap: 6px;
   }
 
@@ -431,5 +433,299 @@
   .s3d,
   .s3d-live i {
     animation: none;
+  }
+}
+
+/* The ruler's readout: one compact line under the compass */
+.s3d-measure {
+  position: absolute;
+  top: max(74px, calc(env(safe-area-inset-top) + 58px));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 7px 8px 7px 14px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 210, 74, 0.5);
+  border-radius: 999px;
+  background: rgba(6, 18, 30, 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+  color: #eef6fa;
+  white-space: nowrap;
+  animation: s3d-drop 0.18s ease-out;
+}
+
+@keyframes s3d-drop {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.s3d-icon {
+  flex: none;
+  vertical-align: -3px;
+}
+
+.s3d-measure > .s3d-icon {
+  color: #ffd24a;
+}
+
+.s3d-measure strong {
+  color: #ffd24a;
+  font-family: 'Saira', 'IBM Plex Sans', sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.s3d-measure-cell {
+  padding-left: 12px;
+  border-left: 1px solid var(--s3d-line);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.s3d-measure-ends {
+  max-width: 260px;
+  overflow: hidden;
+  padding-left: 12px;
+  border-left: 1px solid var(--s3d-line);
+  color: #b9d3dc;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.s3d-measure-ends i {
+  color: #ffd24a;
+  font-style: normal;
+}
+
+.s3d-measure em {
+  color: #b9d3dc;
+  font-size: 12.5px;
+  font-style: normal;
+}
+
+.s3d-measure button {
+  flex: none;
+  padding: 4px 11px;
+  border: 1px solid var(--s3d-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.s3d-measure button.s3d-measure-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  line-height: 1;
+}
+
+.s3d-measure button:hover,
+.s3d-measure button:focus-visible {
+  border-color: #ffd24a;
+  outline: none;
+}
+
+/* While the ruler is out, the loading note moves below it. */
+.s3d-measure ~ .s3d-loading {
+  top: 122px;
+}
+
+@media (max-width: 900px) {
+  .s3d-measure {
+    top: auto;
+    bottom: 132px;
+    gap: 8px;
+  }
+
+  .s3d-measure-ends {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s3d-measure {
+    animation: none;
+  }
+}
+
+/* Zoom and reset, for a mouse without a wheel and for touch. */
+.s3d-view {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(84px, calc(env(safe-area-inset-bottom) + 70px));
+  display: flex;
+  flex-direction: column;
+  padding: 3px;
+  border: 1px solid var(--s3d-line);
+  border-radius: 10px;
+  background: var(--s3d-ink);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.s3d-view button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #cfe6ee;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.s3d-view button:hover,
+.s3d-view button:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  outline: none;
+}
+
+.s3d-view button:active {
+  background: var(--s3d-teal);
+  color: #04212a;
+}
+
+/* The ships around this one, nearest first: a click follows that ship. */
+.s3d-ships {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 50px);
+  right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  width: 252px;
+  max-height: min(46vh, 420px);
+  border: 1px solid var(--s3d-line);
+  border-radius: 10px;
+  background: var(--s3d-ink);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+}
+
+.s3d-ships-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  color: #8fb1bf;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.s3d-ships-head span {
+  flex: 1;
+  text-align: left;
+}
+
+.s3d-ships-head b {
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: rgba(22, 197, 216, 0.18);
+  color: var(--s3d-teal);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-weight: 500;
+}
+
+.s3d-ships-head i {
+  width: 10px;
+  font-style: normal;
+}
+
+.s3d-ships-head:hover,
+.s3d-ships-head:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.s3d-ships ul {
+  margin: 0;
+  padding: 0 4px 4px;
+  border-top: 1px solid var(--s3d-line);
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(160, 225, 235, 0.3) transparent;
+}
+
+.s3d-ships li button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-top: 3px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #eef6fa;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.s3d-ships li button:hover,
+.s3d-ships li button:focus-visible {
+  background: rgba(22, 197, 216, 0.16);
+  outline: none;
+}
+
+.s3d-ships-name {
+  display: grid;
+  min-width: 0;
+}
+
+.s3d-ships-name strong {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s3d-ships small {
+  color: #8fb1bf;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.s3d-ships-range {
+  display: grid;
+  flex: none;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .s3d-ships {
+    width: 196px;
+    max-height: 34vh;
+  }
+
+  .s3d-view {
+    bottom: max(150px, calc(env(safe-area-inset-bottom) + 136px));
+    right: max(10px, env(safe-area-inset-right));
   }
 }

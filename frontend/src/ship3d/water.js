@@ -3,7 +3,8 @@ import * as THREE from 'three'
 /**
  * The sea: one large surface that follows the camera, shaded per pixel. Waves are a sum of moving
  * ripples of several sizes (so there is detail from the ship's side out to the horizon), lit by
- * the sun and reflecting the sky more at grazing angles, like real water. No textures needed.
+ * the sun and reflecting the sky more at grazing angles, like real water; ships and the coast are
+ * mirrored in it from a second, upside-down render of the scene (see ShipScene.renderReflection).
  */
 
 const vertexShader = /* glsl */ `
@@ -27,6 +28,9 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   uniform float uChop;
+  uniform sampler2D uReflection;
+  uniform mat4 uReflMatrix;
+  uniform float uReflStrength;
   varying vec3 vWorld;
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -77,6 +81,13 @@ const fragmentShader = /* glsl */ `
     vec3 r = reflect(-view, n);
     r.y = abs(r.y);
     vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(clamp(r.y, 0.0, 1.0), 0.45));
+    // What stands on the water (ships, the coast) mirrored in it, broken up by the waves.
+    vec4 rc = uReflMatrix * vec4(vWorld.x, 0.0, vWorld.z, 1.0);
+    if (rc.w > 0.0) {
+      vec2 wobble = clamp(slope, -1.2, 1.2) * vec2(0.03, 0.075) + vec2(0.0, 0.012 * (noise(p * 0.9 + uTime * 0.7) - 0.5));
+      vec4 mirrored = texture2D(uReflection, rc.xy / rc.w + wobble);
+      sky = mix(sky, mirrored.rgb, mirrored.a * uReflStrength);
+    }
     // Sun glitter: a tight highlight plus a soft wide one.
     float sunAmount = max(dot(r, uSunDir), 0.0);
     vec3 glint = uSunColor * (pow(sunAmount, 420.0) * 6.0 + pow(sunAmount, 28.0) * 0.28);
@@ -108,6 +119,9 @@ export function createWater() {
     uFogColor: { value: new THREE.Color(0xbfd8ea) },
     uFogDensity: { value: 0.00002 },
     uChop: { value: 1 },
+    uReflection: { value: null },
+    uReflMatrix: { value: new THREE.Matrix4() },
+    uReflStrength: { value: 0 },
   }
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader })
   const geometry = new THREE.CircleGeometry(160_000, 96)

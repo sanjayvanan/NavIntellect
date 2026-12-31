@@ -20,7 +20,7 @@ export function dotTexture() {
 }
 
 const wakeVertex = /* glsl */ `
-  attribute vec3 aWake; // x: across (-1 port edge .. 1 starboard edge), y: metres astern, z: strength
+  attribute vec3 aWake; // x: across (-1 port edge .. 1 starboard edge), y: half-width here in metres, z: strength
   varying vec3 vWake;
   varying vec3 vWorld;
   void main() {
@@ -33,6 +33,7 @@ const wakeVertex = /* glsl */ `
 const wakeFragment = /* glsl */ `
   uniform float uTime;
   uniform float uBrightness;
+  uniform float uBow;
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   varying vec3 vWake;
@@ -51,6 +52,14 @@ const wakeFragment = /* glsl */ `
     float core = (1.0 - smoothstep(0.0, 0.75, across)) * smoothstep(0.28, 0.72, foam + vWake.z * 0.35);
     float edge = smoothstep(0.7, 0.9, across) * (1.0 - smoothstep(0.9, 1.0, across)) * (0.45 + 0.55 * noise(q * 2.0 + 5.0));
     float alpha = clamp((core * 0.7 + edge * 0.5) * vWake.z, 0.0, 1.0);
+    if (uBow > 0.5) {
+      // The bow wave: only its two crests, a few metres of broken foam each, opening astern in a V.
+      float inward = (1.0 - across) * vWake.y;
+      float band = 1.6 + vWake.y * 0.05;
+      float crest = smoothstep(0.0, band * 0.45, inward) * (1.0 - smoothstep(band * 0.45, band, inward));
+      float broken = smoothstep(0.3, 0.62, foam + vWake.z * 0.45);
+      alpha = clamp(crest * broken * vWake.z * 0.65, 0.0, 1.0);
+    }
     vec3 color = vec3(0.93, 0.97, 1.0) * uBrightness;
     float dist = length(cameraPosition - vWorld);
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
@@ -63,11 +72,14 @@ const wakeFragment = /* glsl */ `
 /**
  * The foam a ship leaves behind: a ribbon along where its stern has been, spreading and fading
  * with age. Call seed() once so a ship under way has a wake from the first frame.
+ * { bow: true } makes the other half of a real wake: the two wave crests that leave the bow and
+ * open astern at the angle every ship's wake has (about 19.5 degrees each side).
  */
 export class Wake {
-  constructor(scene, beam, length) {
+  constructor(scene, beam, length, { bow = false } = {}) {
+    this.bow = bow
     this.max = 110
-    this.life = Math.min(170, 45 + length * 0.5) // seconds a piece of foam lasts
+    this.life = Math.min(170, 45 + length * 0.5) * (bow ? 0.32 : 1) // seconds a piece of foam lasts
     this.spacing = Math.max(3, length * 0.1)
     this.beam = beam
     this.points = [] // newest first: { x, z, born }
@@ -79,13 +91,14 @@ export class Wake {
     const index = []
     for (let i = 0; i < this.max - 1; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
     geometry.setIndex(index)
-    this.uniforms = { uTime: { value: 0 }, uBrightness: { value: 1 }, uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0 } }
+    this.uniforms = { uTime: { value: 0 }, uBrightness: { value: 1 }, uBow: { value: bow ? 1 : 0 }, uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0 } }
     this.mesh = new THREE.Mesh(
       geometry,
       new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: wakeVertex, fragmentShader: wakeFragment, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     )
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = 2
+    this.mesh.layers.set(1) // not mirrored in the water
     this.scene = scene
     scene.add(this.mesh)
   }
@@ -101,8 +114,8 @@ export class Wake {
     }
   }
 
-  /** (x, z): the stern now. strength 0..1: how much foam (by speed). fog: the scene's fog. */
-  update(x, z, now, strength, brightness, fog) {
+  /** (x, z): the stern (or bow) now. strength 0..1: how much foam (by speed). fog: the scene's fog. speed: m/s. */
+  update(x, z, now, strength, brightness, fog, speed = 0) {
     const head = this.points[0]
     if (!head || Math.hypot(head.x - x, head.z - z) > this.spacing) {
       this.points.unshift({ x, z, born: now })
@@ -114,7 +127,6 @@ export class Wake {
     const n = Math.min(this.max, pts.length)
     const P = this.positions
     const W = this.wake
-    let along = 0
     for (let i = 0; i < n; i++) {
       const p = pts[i]
       const q = pts[Math.min(n - 1, i + 1)]
@@ -124,11 +136,11 @@ export class Wake {
       const len = Math.hypot(tx, tz) || 1
       tx /= len
       tz /= len
-      if (i > 0) along += Math.hypot(p.x - o.x, p.z - o.z)
-      const k = Math.max(0, now - p.born) / this.life
-      // Starts at the stern's width and spreads, quickly at first.
-      const half = this.beam * (0.4 + 0.95 * Math.sqrt(k))
-      const s = strength * Math.pow(1 - k, 2.3) * (i === n - 1 ? 0 : 1)
+      const age = Math.max(0, now - p.born)
+      const k = age / this.life
+      // Astern: starts at the stern's width and spreads, quickly at first. From the bow: a V.
+      const half = this.bow ? 0.4 + Math.max(speed, 1.5) * age * 0.354 : this.beam * (0.4 + 0.95 * Math.sqrt(k))
+      const s = strength * Math.pow(1 - k, this.bow ? 3.2 : 2.3) * (i === n - 1 ? 0 : 1)
       const a = i * 6
       P[a] = p.x - tz * half
       P[a + 1] = 0.1
@@ -137,10 +149,10 @@ export class Wake {
       P[a + 4] = 0.1
       P[a + 5] = p.z - tx * half
       W[a] = -1
-      W[a + 1] = along
+      W[a + 1] = half
       W[a + 2] = s
       W[a + 3] = 1
-      W[a + 4] = along
+      W[a + 4] = half
       W[a + 5] = s
     }
     const geometry = this.mesh.geometry
@@ -148,7 +160,7 @@ export class Wake {
     geometry.attributes.position.needsUpdate = true
     geometry.attributes.aWake.needsUpdate = true
     this.uniforms.uTime.value = now
-    this.uniforms.uBrightness.value = 0.3 + 0.7 * brightness
+    this.uniforms.uBrightness.value = 0.1 + 0.9 * brightness * brightness
     this.uniforms.uFogColor.value.copy(fog.color)
     this.uniforms.uFogDensity.value = fog.density
   }
@@ -169,6 +181,7 @@ export class Smoke {
     for (let i = 0; i < count; i++) {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture(), color: 0x55595d, transparent: true, opacity: 0, depthWrite: false }))
       sprite.visible = false
+      sprite.layers.set(1)
       scene.add(sprite)
       this.puffs.push({ sprite, age: 0, life: 0, vx: 0, vy: 0, vz: 0, size: 1 })
     }
@@ -294,6 +307,7 @@ export function makeLabel(text, sub) {
   sprite.scale.set(0.2, 0.05, 1)
   sprite.center.set(0.5, 0)
   sprite.renderOrder = 10
+  sprite.layers.set(1)
   return sprite
 }
 
@@ -313,5 +327,6 @@ export function makeStars() {
   const stars = new THREE.Points(geometry, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }))
   stars.frustumCulled = false
   stars.renderOrder = -1.5
+  stars.layers.set(1)
   return stars
 }

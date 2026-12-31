@@ -8,9 +8,10 @@ import Ship3DView from './Ship3DView'
 
 const q = new URLSearchParams(location.search)
 const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d)
-const lat = num('lat', 18.905)
-const lon = num('lon', 72.83)
-const hdg = num('hdg', 35)
+// Default: off the container terminals of Nhava Sheva (Mumbai), so the port structures show.
+const lat = num('lat', 18.9545)
+const lon = num('lon', 72.9385)
+const hdg = num('hdg', 40)
 const sog = num('sog', 12.5)
 const t0 = Date.now()
 
@@ -57,7 +58,7 @@ function Demo() {
       ship={ship}
       nearby={OTHERS}
       initialCamera={q.get('cam') || 'chase'}
-      initialTime={q.get('time') || 'day'}
+      initialTime={q.get('time') || 'auto'}
       onClose={() => setOpen(false)}
       onPickShip={(mmsi) => setShip({ ...OTHERS.find((o) => o.mmsi === mmsi), sensor_timestamp: Date.now() })}
     />

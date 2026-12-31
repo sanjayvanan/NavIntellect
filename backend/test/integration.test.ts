@@ -1181,7 +1181,7 @@ describe('admin: live feed switch', () => {
     await report({});
     const running = (await app.inject({ url: '/api/admin/ingest', headers: admin() })).json();
     expect(running).toMatchObject({ process_running: true, connected: true, messages_per_second: 41.5 });
-    expect(running.state).toBe(running.key_set ? 'running' : 'no_key');
+    expect(running.state).toBe('running'); // the default source needs no key
 
     // Stop: saved at once; the answer comes when the ingestor has disconnected.
     setTimeout(() => void report({ connected: false, feed_enabled: false }), 300);

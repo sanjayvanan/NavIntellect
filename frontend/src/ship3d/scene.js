@@ -1,7 +1,13 @@
 import * as THREE from 'three'
 import { Sky } from 'three/examples/jsm/objects/Sky.js'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { KNOT_MS, bearingOf, headingVector, makeProjection, sunPosition } from './geo'
 import { Terrain } from './terrain'
+import { PortStructures } from './port'
+import { Ruler } from './measure'
 import { createWater, swellHeight } from './water'
 import { buildShip, disposeShip, shipKind, shipSize } from './shipModels'
 import { Gulls, Smoke, Wake, dotTexture, makeLabel, makeStars } from './effects'
@@ -32,7 +38,7 @@ const LOOKS = [
   { at: -12, sun: 0x8fa8d8, sunI: 0.9, hemiSky: 0x3a4f78, hemiGround: 0x0a1018, hemiI: 0.75, fog: 0x0b1626, horizon: 0x243c60, zenith: 0x0a1424, deep: 0x04101e, shallow: 0x123448, exposure: 0.7, glint: 0.75, stars: 1 },
   { at: -2, sun: 0xff9a5c, sunI: 0.5, hemiSky: 0x5b6d92, hemiGround: 0x1a1a22, hemiI: 0.95, fog: 0x6d6a80, horizon: 0xd98f6a, zenith: 0x27395e, deep: 0x06182a, shallow: 0x215063, exposure: 0.62, glint: 0.7, stars: 0.25 },
   { at: 6, sun: 0xffb877, sunI: 2.2, hemiSky: 0x9fb4d6, hemiGround: 0x3a3a40, hemiI: 0.9, fog: 0xd8b9a0, horizon: 0xf0c9a2, zenith: 0x4f79b5, deep: 0x06263b, shallow: 0x1d6474, exposure: 0.56, glint: 1.1, stars: 0 },
-  { at: 28, sun: 0xfff3dd, sunI: 3.1, hemiSky: 0xbcd6ff, hemiGround: 0x3d5866, hemiI: 0.6, fog: 0xbfd6e8, horizon: 0xc6deee, zenith: 0x3c78bd, deep: 0x05283f, shallow: 0x1a7183, exposure: 0.44, glint: 1, stars: 0 },
+  { at: 28, sun: 0xfff1d6, sunI: 3.6, hemiSky: 0xb4d0ff, hemiGround: 0x4a5f62, hemiI: 0.5, fog: 0xc3d8e8, horizon: 0xc2dcee, zenith: 0x2f6fbb, deep: 0x04263f, shallow: 0x177487, exposure: 0.5, glint: 1.05, stars: 0 },
 ]
 const NUMERIC = ['sunI', 'hemiI', 'exposure', 'glint', 'stars']
 const COLOURS = ['sun', 'hemiSky', 'hemiGround', 'fog', 'horizon', 'zenith', 'deep', 'shallow']
@@ -71,7 +77,7 @@ class Vessel {
     this.data = d
     const kind = shipKind(d.type)
     const size = shipSize(kind, d.length, d.beam)
-    const key = `${kind}|${Math.round(size.length)}|${Math.round(size.beam)}`
+    const key = `${kind}|${Math.round(size.length)}|${Math.round(size.beam)}|${this.main ? d.track_name?.trim() || '' : ''}`
     if (key !== this.modelKey) this.buildModel(d, key)
     const [x, z] = this.engine.projection.toScene(d.latitude, d.longitude)
     this.report = { x, z, at: Number(d.sensor_timestamp) || Date.now() }
@@ -87,7 +93,8 @@ class Vessel {
       const [dx, dz] = headingVector(this.course)
       const stern = this.model.userData.length * 0.46
       const [hx, hz] = headingVector(this.heading)
-      this.wake.seed(t.x - hx * stern, t.z - hz * stern, dx, dz, this.speed, performance.now() / 1000)
+      this.wake.seed(t.x - hx * stern, t.z - hz * stern, dx, dz, this.speed, this.engine.time)
+      this.bowWake.seed(t.x + hx * stern, t.z + hz * stern, dx, dz, this.speed, this.engine.time)
       this.first = false
     }
     if (!this.main && this.labelText !== this.labelFor(d)) this.makeLabel(d)
@@ -106,6 +113,7 @@ class Vessel {
     this.labelText = this.labelFor(d)
     this.label = makeLabel(d.track_name?.trim() || `MMSI ${d.mmsi}`, `${d.type || 'Vessel'} · ${Number(d.speed_over_ground || 0).toFixed(1)} kn`)
     this.label.position.y = this.model.userData.height + 6
+    this.label.visible = this.engine.showLabels
     this.root.add(this.label)
   }
 
@@ -114,13 +122,15 @@ class Vessel {
       this.tilt.remove(this.model)
       disposeShip(this.model)
       this.wake.dispose()
-      for (const s of [...this.lightSprites, ...this.spray]) s.material.dispose()
+      this.bowWake.dispose()
+      for (const s of this.lightSprites) s.material.dispose()
     }
     this.modelKey = key
-    this.model = buildShip({ type: d.type, length: d.length, beam: d.beam, mmsi: d.mmsi, detail: this.main })
+    this.model = buildShip({ type: d.type, length: d.length, beam: d.beam, mmsi: d.mmsi, name: d.track_name, detail: this.main })
     this.tilt.add(this.model)
     const u = this.model.userData
     this.wake = new Wake(this.engine.scene, u.beam, u.length)
+    this.bowWake = new Wake(this.engine.scene, u.beam, u.length, { bow: true })
     this.first = true
     this.lightSprites = u.lights.map(([x, y, z, colour]) => {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture(), color: colour, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }))
@@ -130,13 +140,6 @@ class Vessel {
       return s
     })
     if (this.label) this.label.position.y = u.height + 6
-    // Spray where the bow cuts the water (shown when under way).
-    this.spray = [-1, 1, 0].map((side) => {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }))
-      s.position.set(side * u.beam * 0.2, 0.6, -u.length * (side ? 0.44 : 0.5))
-      this.model.add(s)
-      return s
-    })
   }
 
   /** Where the ship should be now: its last report carried along its course. */
@@ -167,7 +170,8 @@ class Vessel {
     const stern = swellHeight(this.pos.x - hx * half, this.pos.z - hz * half, t, chop)
     const port = swellHeight(this.pos.x + hz * u.beam * 0.5, this.pos.z - hx * u.beam * 0.5, t, chop)
     const star = swellHeight(this.pos.x - hz * u.beam * 0.5, this.pos.z + hx * u.beam * 0.5, t, chop)
-    this.tilt.position.y = ((bow + stern) / 2) * response * 0.6
+    // The sea is drawn flat, so a boat that rose and fell with the full swell would lift clear of it.
+    this.tilt.position.y = ((bow + stern) / 2) * response * 0.22
     this.tilt.rotation.x = Math.atan2((bow - stern) * response, half * 2)
     this.tilt.rotation.z = Math.atan2((port - star) * response * 2.2, u.beam) + Math.sin(t * 0.5 + this.mmsi) * 0.012 * response
     if (u.radar) u.radar.rotation.y = t * 2.4
@@ -175,25 +179,21 @@ class Vessel {
 
     const strength = smooth(0.4, 6, this.speed)
     this.wake.update(this.pos.x - hx * u.length * 0.46, this.pos.z - hz * u.length * 0.46, t, strength, look.daylight, this.engine.scene.fog)
-
-    this.spray.forEach((s, i) => {
-      const pulse = 0.75 + 0.25 * Math.sin(t * 3.1 + i * 2.1 + this.mmsi)
-      const size = u.beam * (0.45 + 0.35 * strength) * pulse
-      s.scale.set(size * 1.5, size * 0.7, 1)
-      s.material.opacity = strength * 0.75 * pulse * (0.35 + 0.65 * look.daylight)
-    })
+    this.bowWake.update(this.pos.x + hx * u.length * 0.47, this.pos.z + hz * u.length * 0.47, t, strength, look.daylight, this.engine.scene.fog, this.speed)
 
     // Lights and lit windows come on as it gets dark.
     const dark = 1 - look.daylight
     for (const s of this.lightSprites) s.material.opacity = dark
-    for (const m of u.windows) m.emissiveIntensity = dark * 1.6
+    for (const m of u.windows) m.emissiveIntensity = dark * 2.6
+    u.rails.color.setHex(0xdfe4e6).multiplyScalar(0.12 + 0.88 * look.daylight) // rails are unlit lines: dim them by hand
   }
 
   dispose() {
     this.engine.scene.remove(this.root)
     disposeShip(this.model)
     this.wake.dispose()
-    for (const s of [...this.lightSprites, ...this.spray]) s.material.dispose()
+    this.bowWake.dispose()
+    for (const s of this.lightSprites) s.material.dispose()
     if (this.label) {
       this.label.material.map.dispose()
       this.label.material.dispose()
@@ -216,18 +216,26 @@ export class ShipScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.shadowMap.autoUpdate = false // once a frame, not once per render (see frame)
     // Nothing below the waterline is drawn: the sea is painted first and everything else on top.
     this.renderer.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.35)]
 
     this.scene = new THREE.Scene()
-    this.scene.fog = new THREE.FogExp2(0xbfd6e8, 0.000028)
+    this.scene.fog = new THREE.FogExp2(0xbfd6e8, 0.000022)
     this.camera = new THREE.PerspectiveCamera(48, 1, 1.5, 220_000)
+    this.camera.layers.enable(1) // layer 1: things that are not mirrored in the water (the sea itself, sky, wakes, labels)
+    this.time = 0
     this.projection = makeProjection(ship.latitude, ship.longitude)
     this.chop = 1
+    this.showLabels = true
 
     this.sky = new Sky()
     this.sky.scale.setScalar(100_000)
     this.sky.renderOrder = -2
+    // Sunlit cloud is many times brighter than anything else in the picture; left alone, the glow
+    // pass would smear it over the whole view. The sky stops just under the level that glows.
+    this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( min( texColor, vec3( 2.6 ) ), 1.0 );')
+    this.sky.layers.set(1)
     this.sky.material.uniforms.mieCoefficient.value = 0.01
     this.sky.material.uniforms.mieDirectionalG.value = 0.82
     this.scene.add(this.sky)
@@ -247,7 +255,25 @@ export class ShipScene {
     water.mesh.renderOrder = -1
     water.mesh.material.depthWrite = false
     water.mesh.material.depthTest = false
+    water.mesh.layers.set(1)
     this.scene.add(water.mesh)
+    // The mirror image in the water: the scene seen from under the surface, at half size.
+    this.reflTarget = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType })
+    this.reflCamera = new THREE.PerspectiveCamera()
+    water.uniforms.uReflection.value = this.reflTarget.texture
+    // The ship's shadow on the sea.
+    this.shadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.4, depthWrite: false }))
+    this.shadowCatcher.receiveShadow = true
+    this.shadowCatcher.renderOrder = 1
+    this.shadowCatcher.layers.set(1)
+    this.scene.add(this.shadowCatcher)
+    // Drawn through a composer: smooth edges, and a soft glow round the sun's glitter and lights at night.
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2())
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 }))
+    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.bloom = new UnrealBloomPass(size.clone(), 0.22, 0.55, 3)
+    this.composer.addPass(this.bloom)
+    this.composer.addPass(new OutputPass())
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3)
     this.sun.castShadow = true
@@ -261,6 +287,7 @@ export class ShipScene {
 
     this.terrain = new Terrain(this.scene, this.projection, { onProgress, maxAnisotropy: Math.min(8, this.renderer.capabilities.getMaxAnisotropy()) })
     this.terrain.update(ship.latitude, ship.longitude)
+    this.port = new PortStructures(this.scene, this.projection, this.terrain)
 
     this.main = new Vessel(this, ship, { main: true })
     this.others = new Map()
@@ -276,11 +303,12 @@ export class ShipScene {
     this.look = lookFor(30)
     this.applyTime()
 
+    this.ruler = new Ruler(this.scene)
+    this.measuring = false
     this.pointers = new Map()
     this.dragged = 0
     this.bind()
     this.lastFrame = performance.now()
-    this.time = 0
     this.hudAt = 0
     this.slowAt = 0
     this.land = null
@@ -305,6 +333,8 @@ export class ShipScene {
     }
     const move = (e) => {
       const p = this.pointers.get(e.pointerId)
+      // Measuring, first end placed: the ruler follows the pointer until the second click.
+      if (!p && this.measuring && this.ruler.ends.length === 1) this.ruler.hover = this.pointAt(e.clientX, e.clientY)
       if (!p) return
       const dx = e.clientX - p.x
       const dy = e.clientY - p.y
@@ -322,14 +352,19 @@ export class ShipScene {
         this.cam.yaw = Math.max(-170, Math.min(170, this.cam.yaw + dx * 0.25))
         this.cam.tilt = Math.max(-35, Math.min(50, this.cam.tilt - dy * 0.2))
       } else if (this.cam.mode !== 'top') {
-        this.cam.azimuth -= dx * 0.3
+        this.cam.azimuth += dx * 0.3 // the scene follows the hand: drag right and the ship turns right
         this.cam.pitch = Math.max(1.5, Math.min(86, this.cam.pitch + dy * 0.22))
       }
     }
     const up = (e) => {
       const had = this.pointers.delete(e.pointerId)
       this.pinch = null
-      if (had && this.dragged < 6 && this.pointers.size === 0) this.pick(e.clientX, e.clientY)
+      if (had && this.dragged < 6 && this.pointers.size === 0) {
+        if (this.measuring) {
+          const point = this.pointAt(e.clientX, e.clientY)
+          if (point) this.ruler.add(point)
+        } else this.pick(e.clientX, e.clientY)
+      }
     }
     const wheel = (e) => {
       e.preventDefault()
@@ -364,6 +399,81 @@ export class ShipScene {
     this.cam.distance = Math.max(this.cam.minDistance, Math.min(14_000, this.cam.distance * factor))
   }
 
+  /** The ship under a screen point (within `reach` pixels of its hull, bow to stern), nearest first. */
+  vesselAt(clientX, clientY, reach, withMain = false) {
+    const rect = this.canvas.getBoundingClientRect()
+    const toScreen = (x, y, z) => {
+      const v = new THREE.Vector3(x, y, z).project(this.camera)
+      return v.z > 1 ? null : [rect.left + ((v.x + 1) / 2) * rect.width, rect.top + ((1 - v.y) / 2) * rect.height]
+    }
+    let best = null
+    for (const o of withMain ? [this.main, ...this.others.values()] : this.others.values()) {
+      const u = o.model.userData
+      const [hx, hz] = headingVector(o.heading)
+      const bow = toScreen(o.pos.x + hx * u.length * 0.5, u.height * 0.4, o.pos.z + hz * u.length * 0.5)
+      const stern = toScreen(o.pos.x - hx * u.length * 0.5, u.height * 0.4, o.pos.z - hz * u.length * 0.5)
+      if (!bow || !stern) continue
+      // Distance from the pointer to the bow-stern line on screen.
+      const ex = stern[0] - bow[0]
+      const ey = stern[1] - bow[1]
+      const k = Math.min(1, Math.max(0, ((clientX - bow[0]) * ex + (clientY - bow[1]) * ey) / (ex * ex + ey * ey || 1)))
+      const d = Math.hypot(bow[0] + ex * k - clientX, bow[1] + ey * k - clientY)
+      if (d < reach && (!best || d < best.d)) best = { d, vessel: o }
+    }
+    return best?.vessel ?? null
+  }
+
+  /**
+   * What a screen point is on, for the ruler: a ship (the end then stays on it), else the ground
+   * or the sea under the pointer. Null when the pointer is on the sky.
+   */
+  pointAt(clientX, clientY) {
+    const vessel = this.vesselAt(clientX, clientY, 30, true)
+    if (vessel) return { vessel, name: vessel.data.track_name?.trim() || `MMSI ${vessel.mmsi}`, x: vessel.pos.x, y: 2, z: vessel.pos.z }
+    const rect = this.canvas.getBoundingClientRect()
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(ndc, this.camera)
+    const { origin, direction } = ray.ray
+    if (direction.y >= -1e-4) return null
+    // Walk down the ray until it meets the ground (hills first, then the sea at height 0).
+    const reach = Math.min(80_000, -origin.y / direction.y)
+    const p = new THREE.Vector3()
+    let last = 0
+    for (let i = 1; i <= 160; i++) {
+      const d = (reach * i) / 160
+      p.copy(origin).addScaledVector(direction, d)
+      const ground = this.terrain.groundY(p.x, p.z)
+      if (p.y <= ground) {
+        // Halve the last step a few times for a precise landing.
+        let lo = last
+        let hi = d
+        for (let k = 0; k < 12; k++) {
+          const mid = (lo + hi) / 2
+          p.copy(origin).addScaledVector(direction, mid)
+          if (p.y <= this.terrain.groundY(p.x, p.z)) hi = mid
+          else lo = mid
+        }
+        p.copy(origin).addScaledVector(direction, hi)
+        return { x: p.x, y: this.terrain.groundY(p.x, p.z), z: p.z }
+      }
+      last = d
+    }
+    p.copy(origin).addScaledVector(direction, reach)
+    return { x: p.x, y: 0, z: p.z }
+  }
+
+  /** Turns the ruler on or off (off also removes the measurement). */
+  setMeasuring(on) {
+    this.measuring = Boolean(on)
+    if (!this.measuring) this.ruler.clear()
+    this.canvas.style.cursor = this.measuring ? 'crosshair' : ''
+  }
+
+  clearMeasurement() {
+    this.ruler.clear()
+  }
+
   /** A click (not a drag) on another ship selects it. */
   pick(clientX, clientY) {
     if (!this.onPick) return
@@ -390,6 +500,8 @@ export class ShipScene {
         other.dispose()
         this.others.delete(ship.mmsi)
       }
+      this.releaseRuler(this.main)
+      if (other) this.releaseRuler(other)
       this.main.dispose()
       this.main = new Vessel(this, ship, { main: true })
       this.cam.distance = this.defaultDistance()
@@ -400,6 +512,11 @@ export class ShipScene {
     }
     this.main.setData(ship)
     this.cam.minDistance = this.main.model.userData.length * 0.4 + 6
+  }
+
+  /** A ship is leaving the scene: a ruler end on it stays where the ship was. */
+  releaseRuler(vessel) {
+    this.ruler.ends = this.ruler.ends.map((e) => (e.vessel === vessel ? { x: vessel.pos.x, y: 2, z: vessel.pos.z, name: e.name } : e))
   }
 
   /** Ships around the selected one (map shape). The nearest ones in range are shown. */
@@ -416,6 +533,7 @@ export class ShipScene {
     const keep = new Map(near.slice(0, NEARBY_MAX).map(({ s }) => [s.mmsi, s]))
     for (const [mmsi, v] of this.others) {
       if (keep.has(mmsi)) continue
+      this.releaseRuler(v)
       v.dispose()
       this.others.delete(mmsi)
     }
@@ -462,7 +580,7 @@ export class ShipScene {
     const geo = this.projection.toGeo(this.main.pos.x, this.main.pos.z)
     let sun
     if (this.timeMode === 'live') sun = sunPosition(new Date(), geo.lat, geo.lon)
-    else if (this.timeMode === 'day') sun = { elevation: 46, azimuth: 150 }
+    else if (this.timeMode === 'day') sun = { elevation: 34, azimuth: 128 } // mid-morning: light with some shape to it
     else if (this.timeMode === 'sunset') sun = { elevation: 3.5, azimuth: 262 }
     else sun = { elevation: -24, azimuth: 300 }
     this.sunInfo = sun
@@ -497,6 +615,13 @@ export class ShipScene {
     w.uSkyZenith.value.copy(look.zenith)
     w.uFogColor.value.copy(look.fog)
     w.uFogDensity.value = this.scene.fog.density
+    w.uReflStrength.value = 0.35 + 0.6 * look.daylight // by night there is little light to mirror
+    // A low sun throws the shadow further than the shadow map reaches: it fades out before it would be cut off.
+    this.shadowCatcher.material.opacity = (0.16 + 0.26 * look.daylight) * smooth(5, 20, lit.elevation)
+    // By day only the sun's glitter glows; after dark, lit windows and lamps do.
+    const night = 1 - smooth(0, 0.3, look.daylight)
+    this.bloom.strength = 0.22 + 0.2 * night
+    this.bloom.threshold = 3 - 1.75 * night
   }
 
   /** Re-bakes the sky into the ships' environment light when the sun has moved enough to matter. */
@@ -522,6 +647,10 @@ export class ShipScene {
   resize(width, height) {
     if (!width || !height) return
     this.renderer.setSize(width, height, false)
+    this.composer.setPixelRatio(this.renderer.getPixelRatio())
+    this.composer.setSize(width, height)
+    const ratio = this.renderer.getPixelRatio() * 0.5
+    this.reflTarget.setSize(Math.max(2, Math.round(width * ratio)), Math.max(2, Math.round(height * ratio)))
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
   }
@@ -550,15 +679,17 @@ export class ShipScene {
       this.smoke.update(dt, top, 0.6 + working * 2.4, Math.max(1.2, u.beam * 0.16), look.daylight)
     }
     this.gulls.update(t, dt, ship.pos, Math.max(1, u.length / 90), look.daylight)
+    this.port.animate(t, look.daylight)
 
     this.updateCamera(dt)
+    const reading = this.ruler.update(this.camera)
 
     // The sea, the sky and the stars travel with the camera; the sun's shadow box with the ship.
     const cp = this.camera.position
     this.water.mesh.position.set(cp.x, 0, cp.z)
     this.water.uniforms.uTime.value = t
     this.sky.position.copy(cp)
-    this.sky.material.uniforms.time.value = t * 1000 // drifting clouds
+    this.sky.material.uniforms.time.value = t * 4 // clouds drift, slowly, as real ones do
     this.stars.position.copy(cp)
     const reach = Math.max(60, u.length * 0.75)
     const sc = this.sun.shadow.camera
@@ -574,12 +705,18 @@ export class ShipScene {
     this.sun.target.position.copy(ship.pos)
     this.sun.position.copy(ship.pos).addScaledVector(this.sunDir, reach * 3)
 
-    this.renderer.render(this.scene, this.camera)
+    this.shadowCatcher.position.set(ship.pos.x, 0.42, ship.pos.z)
+    this.shadowCatcher.scale.set(reach * 2.4, 1, reach * 2.4)
+
+    this.renderer.shadowMap.needsUpdate = true
+    this.renderReflection()
+    this.composer.render(dt)
 
     if (t - this.slowAt > 1.5) {
       this.slowAt = t
       const geo = this.projection.toGeo(ship.pos.x, ship.pos.z)
       this.terrain.update(geo.lat, geo.lon)
+      this.port.update(ship.pos.x, ship.pos.z)
       this.land = this.terrain.nearestLand(ship.pos.x, ship.pos.z)
       if (this.timeMode === 'live') this.applyTime()
     }
@@ -595,9 +732,88 @@ export class ShipScene {
         viewBearing: bearingOf(dir.x, dir.z),
         land: this.land ? { distance: this.land.distance, bearing: bearingOf(this.land.dx, this.land.dz) } : null,
         nearby: this.others.size,
+        ships: this.nearbyList(),
+        port: this.port.counts,
+        measure: this.measuring ? { ends: this.ruler.ends.length, ...(reading ?? {}) } : null,
         sunElevation: this.sunInfo.elevation,
         cameraMode: this.cam.mode,
       })
+    }
+  }
+
+  /**
+   * Draws what the water mirrors: the scene (layer 0 only: ships, land, port) from a camera that
+   * is the real one reflected in the sea's surface. The water shader then looks each pixel up in it.
+   */
+  renderReflection() {
+    const cam = this.camera
+    const v = this.reflCamera
+    cam.updateMatrixWorld()
+    const rot = new THREE.Matrix4().extractRotation(cam.matrixWorld)
+    const at = new THREE.Vector3(0, 0, -1).applyMatrix4(rot).add(cam.position)
+    v.position.set(cam.position.x, -cam.position.y, cam.position.z)
+    v.up.set(0, 1, 0).applyMatrix4(rot)
+    v.up.y = -v.up.y
+    v.lookAt(at.x, -at.y, at.z)
+    v.near = cam.near
+    v.far = cam.far
+    v.updateMatrixWorld()
+    v.projectionMatrix.copy(cam.projectionMatrix)
+    v.projectionMatrixInverse.copy(cam.projectionMatrixInverse)
+    this.water.uniforms.uReflMatrix.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(v.projectionMatrix).multiply(v.matrixWorldInverse)
+    const r = this.renderer
+    r.setRenderTarget(this.reflTarget)
+    r.setClearAlpha(0)
+    r.clear()
+    r.render(this.scene, v)
+    r.setClearAlpha(1)
+    r.setRenderTarget(null)
+  }
+
+  /** The ships in the scene, nearest first, for the list in the HUD: range and bearing from the selected ship. */
+  nearbyList() {
+    const me = this.main.pos
+    return [...this.others.values()]
+      .map((o) => ({
+        mmsi: o.mmsi,
+        name: o.data.track_name?.trim() || `MMSI ${o.mmsi}`,
+        type: o.data.type || 'Vessel',
+        speed: Number(o.data.speed_over_ground) || 0,
+        distance: Math.hypot(o.pos.x - me.x, o.pos.z - me.z),
+        bearing: bearingOf(o.pos.x - me.x, o.pos.z - me.z),
+      }))
+      .sort((a, b) => a.distance - b.distance)
+  }
+
+  /** Shows or hides the name tags over the other ships. */
+  setLabels(on) {
+    this.showLabels = Boolean(on)
+    for (const v of this.others.values()) if (v.label) v.label.visible = this.showLabels
+  }
+
+  /** Back to the view the camera mode starts with. */
+  resetView() {
+    const c = this.cam
+    c.distance = this.defaultDistance()
+    c.pitch = 13
+    c.azimuth = c.mode === 'chase' ? 22 : this.main.heading + 202
+    c.yaw = 0
+    c.tilt = 0
+    c.idle = 10
+    this.camera.fov = 48
+    this.camera.updateProjectionMatrix()
+  }
+
+  /** Swings the camera by keyboard: degrees round the ship and up or down. */
+  nudge(dAzimuth, dPitch) {
+    const c = this.cam
+    c.idle = 0
+    if (c.mode === 'bridge') {
+      c.yaw = Math.max(-170, Math.min(170, c.yaw - dAzimuth))
+      c.tilt = Math.max(-35, Math.min(50, c.tilt + dPitch))
+    } else if (c.mode !== 'top') {
+      c.azimuth += dAzimuth
+      c.pitch = Math.max(1.5, Math.min(86, c.pitch + dPitch))
     }
   }
 
@@ -662,9 +878,16 @@ export class ShipScene {
     this.others.clear()
     this.smoke.dispose()
     this.gulls.dispose()
+    this.ruler.dispose()
+    this.port.dispose()
     this.terrain.dispose()
     this.water.mesh.geometry.dispose()
     this.water.mesh.material.dispose()
+    this.reflTarget.dispose()
+    this.shadowCatcher.geometry.dispose()
+    this.shadowCatcher.material.dispose()
+    this.composer.dispose()
+    this.bloom.dispose()
     this.stars.geometry.dispose()
     this.stars.material.dispose()
     this.sun.shadow.map?.dispose()
